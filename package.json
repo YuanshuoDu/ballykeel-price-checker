@@ -1,0 +1,29 @@
+{
+  "name": "ballykeel-price-checker",
+  "version": "1.0.0",
+  "description": "A trade parts price checker for Ballykeel Motor Factors",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "wrangler dev --local",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "csv-parse": "7.0.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261209.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
+  },
+  "private": true,
+  "engines": {
+    "node": "^22.22.0 || ^24.0.0"
+  }
+}

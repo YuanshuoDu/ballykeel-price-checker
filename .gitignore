@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+dist/
+playwright-report/
+test-results/
+coverage/
+.env*
+.dev.vars*
+*.local.jsonc
