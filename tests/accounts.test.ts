@@ -47,6 +47,7 @@ describe("trade account lifecycle", () => {
     sqlite.prepare("INSERT INTO sessions VALUES (?, 'harbour', 'test', unixepoch() + 600)")
       .run(createHash("sha256").update(oldToken).digest("hex"));
     sqlite.exec(readFileSync("migrations/0004_accounts.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0015_account_status.sql", "utf8"));
     db = new SqliteDatabase(sqlite);
     return () => {
       vi.restoreAllMocks();
@@ -111,7 +112,11 @@ describe("trade account lifecycle", () => {
   it("does not allow a stale suspension after staff restore an account", async () => {
     const { staff, id } = await approve();
     const url = new URL("https://portal.example/staff/accounts");
-    const stale = form({ action: "suspend", version: String(account()!.auth_version) });
+    const stale = form({ action: "suspend", version: String(account()!.status_version) });
+    const garage = await login(email, password);
+    await changePassword(db, garage.browser, garage.session, newPassword());
+    expect(await readSession(db, garage.browser)).toBeNull();
+    expect(String(account()!.status_version)).toBe(stale.get("version"));
     expect((await accountDirectory(db, staff.session, url, id, stale)).status).toBe(303);
     await manageAccount(db, staff.session, id, "restore");
     expect((await accountDirectory(db, staff.session, url, id, stale)).status).toBe(409);

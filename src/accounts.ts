@@ -88,7 +88,7 @@ export async function manageAccount(
   const mutation = next ? "UPDATE users SET status = ?" : "DELETE FROM users";
   const result = await db.prepare(`
     ${mutation} WHERE id = ? AND role = 'trade' AND status = ?
-      AND (? IS NULL OR CAST(auth_version AS TEXT) = ?)
+      AND (? IS NULL OR CAST(status_version AS TEXT) = ?)
       AND EXISTS (
         SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ? AND s.expires_at > unixepoch()

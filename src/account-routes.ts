@@ -105,7 +105,7 @@ export async function accountDirectory(db: Database, session: Session, url: URL,
   const pages = Math.max(1, Math.ceil((count?.total ?? 0) / accountsPerPage));
   const currentPage = Math.min(target, pages);
   const result = await db.prepare(`
-    SELECT id, name, email, tier, status, auth_version AS version ${scope}
+    SELECT id, name, email, tier, status, status_version AS version ${scope}
     ORDER BY status = 'pending' DESC, name COLLATE NOCASE, id
     LIMIT ?3 OFFSET ?4
   `).bind(status, query, accountsPerPage, (currentPage - 1) * accountsPerPage).all<AccountRow>();
