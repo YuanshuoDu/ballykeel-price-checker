@@ -31,9 +31,9 @@ All four fictional accounts use the password `BallykeelDemo2026!`. Use them with
 
 Open two separate browser profiles, or use one regular window and one private window. The walkthrough uses the initial sample data. Changes made to the hosted demo are shared with other visitors.
 
-1. Sign in as Harbour Motors and search for `BRK-1042`. It starts at **€46.80 ex VAT**. Search for `wiper` to see an out-of-stock line.
-2. Sign in as Ballykeel Staff in the other window. Preview [friday-update.csv](examples/friday-update.csv). It updates a brake pad, adds a bulb and flags the row with a missing exhaust clamp price.
-3. Confirm the import. Harbour Motors now sees **€52.20** for `BRK-1042`. Choose **Undo last upload** and **Confirm undo** to restore **€46.80** and remove the bulb.
+1. Sign in as Harbour Motors. Try `brk1042` or `focus brake` to find **BRK-1042** at **€46.80 ex VAT**. Search for `wiper` to see an unavailable part. Select **In stock only** and search again to exclude it.
+2. Sign in as Ballykeel Staff in the other window. Choose **Download sample CSV** and preview the downloaded [friday-update.csv](examples/friday-update.csv). The brake pads change from €52 to €58 list price and from 22 to 15 in stock. A bulb is new and the exhaust clamp is missing a price.
+3. Apply the catalogue. Harbour Motors now sees **€52.20** for `BRK-1042` on its next search. Previewing the same file again shows **No changes to apply**. Return to the dashboard, choose **Undo last upload** and **Confirm undo** to restore **€46.80** and remove the bulb.
 4. Change Harbour Motors to Gold. The garage sees **€41.60** on its next search, including when it already has a session. Set the tier back to Bronze after the walkthrough.
 
 [parts.csv](examples/parts.csv) contains the brief's example data, including the duplicate brake pad and the invalid exhaust clamp row.
@@ -43,9 +43,10 @@ Open two separate browser profiles, or use one regular window and one private wi
 - Supply a UTF-8 CSV with the columns `part_number,description,list_price,stock`. Prices use euros with a decimal point and up to two decimal places. Stock must be a non-negative whole number.
 - Valid rows can be imported even when some rows fail. An invalid structure or an upload over 128 KB or 500 data rows should be corrected and uploaded again.
 - Part numbers are case-insensitive. The last valid occurrence in a file wins. Parts missing from the file stay as they are.
-- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. An intervening import or undo invalidates earlier previews.
-- Each confirmed import commits together and replaces the previous undo snapshot. Undo restores the latest import only. A stale page cannot undo a newer import or overwrite a changed customer tier.
-- Search shows up to 30 matches, with an exact part number first. Longer result sets include a prompt to refine the search.
+- The preview compares valid rows to the current catalogue. Crossed-out values are the live values. Choose **Hide unchanged parts** in a mixed file to review only the differences.
+- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. An intervening import or undo invalidates earlier previews.
+- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier.
+- [Search](src/search.ts) matches every word across the description and part number in any order. Exact numbers rank first. You can omit punctuation in codes. A blank search browses the catalogue, and each page shows up to 30 matches with the selected stock filter.
 
 ## Architecture
 
@@ -75,7 +76,7 @@ npx playwright install --only-shell chromium
 npm run test:e2e
 ```
 
-Vitest covers price calculations, CSV parsing, session replacement and competing writes to hosted snapshots. Playwright runs a local Worker with a fresh D1 database and exercises the staff and garage flows, including concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
+Vitest checks pricing, CSV parsing, catalogue comparisons, search order, session replacement and competing writes to hosted snapshots. Playwright runs a local Worker with a fresh D1 database. It exercises staff and garage access, mobile search, pagination, preview cancellation, concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
 
 ## Hosted demo on Vercel
 

@@ -8,6 +8,12 @@ export type Part = {
   stock: number;
 };
 
+export type PartChange = {
+  part: Part;
+  previous: Part | null;
+  kind: 'new' | 'updated' | 'unchanged';
+};
+
 export type ImportIssue = { line: number; message: string };
 
 export type CataloguePreview = {
@@ -69,6 +75,8 @@ function readPart(fields: string[]): Part | string {
   if (description.includes('\0')) {
     return 'Remove the null character from the description.';
   }
+  if (!priceText) return `${partNumber} is missing a list price.`;
+  if (!stockText) return `${partNumber} is missing a stock quantity.`;
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(priceText)) {
     return 'Enter a list price from 0 to 999999.99 with at most two decimal places.';
   }
@@ -120,19 +128,6 @@ export function parseCatalogue(source: string): CataloguePreview {
   return { parts: [...parts.values()], issues, duplicateCount, validRows };
 }
 
-export async function searchCatalogue(db: Database, query: string): Promise<Part[]> {
-  const needle = query.trim();
-  if (!needle) return [];
-  const { results } = await db.prepare(`
-    SELECT part_number AS partNumber, description, list_price_cents AS listPriceCents, stock
-    FROM parts
-    WHERE instr(lower(part_number), lower(?1)) > 0 OR instr(lower(description), lower(?1)) > 0
-    ORDER BY (part_number = upper(?1)) DESC, part_number
-    LIMIT ${SEARCH_LIMIT + 1}
-  `).bind(needle).all<Part>();
-  return results;
-}
-
 type CatalogueStatus = { partCount: number; revision: number; undoAvailable: boolean };
 
 export async function getCatalogueStatus(db: Database): Promise<CatalogueStatus> {
@@ -144,17 +139,58 @@ export async function getCatalogueStatus(db: Database): Promise<CatalogueStatus>
   return { ...state, undoAvailable: state.undoAvailable === 1 };
 }
 
-export async function createCataloguePreview(db: Database, actorId: string, parts: Part[]): Promise<string> {
-  if (parts.length === 0) throw new CatalogueError('There are no valid parts to import.');
+export async function prepareCataloguePreview(
+  db: Database,
+  actorId: string,
+  parts: Part[],
+): Promise<{ previewId: string; changes: PartChange[] }> {
+  if (!parts.length) return { previewId: '', changes: [] };
+
+  // Read the revision and matching parts together. The left join keeps the
+  // revision even for a file containing only new parts.
+  const { results } = await db.prepare(`
+    SELECT state.revision, part.part_number AS partNumber, part.description,
+      part.list_price_cents AS listPriceCents, part.stock
+    FROM catalogue_state AS state
+    LEFT JOIN parts AS part ON part.part_number IN (SELECT value FROM json_each(?))
+    WHERE state.id = 1
+  `).bind(JSON.stringify(parts.map(part => part.partNumber)))
+    .all<{ revision: number } & (Part | { partNumber: null })>();
+  if (!results.length) throw new Error('Catalogue state is missing.');
+  const current = new Map<string, Part>();
+  for (const { revision, ...part } of results) {
+    if (part.partNumber !== null) current.set(part.partNumber, part);
+  }
+  const changes = parts.map((part): PartChange => {
+    const previous = current.get(part.partNumber);
+    if (!previous) return { part, previous: null, kind: 'new' };
+    const same = previous.description === part.description &&
+      previous.listPriceCents === part.listPriceCents && previous.stock === part.stock;
+    return { part, previous, kind: same ? 'unchanged' : 'updated' };
+  });
+  const pending = changes.filter(change => change.kind !== 'unchanged').map(change => change.part);
+  if (!pending.length) return { previewId: '', changes };
+
+  // A competing import between the read and insert must not attach old
+  // comparisons to the new revision. Confirmation checks the revision again.
   const previewId = crypto.randomUUID();
-  await db.batch([
+  const [, insert] = await db.batch([
     db.prepare('DELETE FROM catalogue_previews WHERE expires_at <= unixepoch() OR applied_at IS NOT NULL'),
     db.prepare(`
       INSERT INTO catalogue_previews (id, actor_id, revision, parts_json, expires_at)
-      SELECT ?, ?, revision, ?, unixepoch() + ? FROM catalogue_state WHERE id = 1
-    `).bind(previewId, actorId, JSON.stringify(parts), PREVIEW_TTL_SECONDS),
+      SELECT ?, ?, revision, ?, unixepoch() + ? FROM catalogue_state WHERE id = 1 AND revision = ?
+    `).bind(previewId, actorId, JSON.stringify(pending), PREVIEW_TTL_SECONDS, results[0].revision),
   ]);
-  return previewId;
+  if (insert.meta.changes !== 1) {
+    throw new CatalogueError('The catalogue changed during review. Upload the CSV again to check the latest values.');
+  }
+  return { previewId, changes };
+}
+
+export async function cancelCataloguePreview(db: Database, previewId: string, actorId: string): Promise<void> {
+  await db.prepare(`
+    DELETE FROM catalogue_previews WHERE id = ? AND actor_id = ? AND applied_at IS NULL
+  `).bind(previewId, actorId).run();
 }
 
 export async function applyCatalogue(

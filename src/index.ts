@@ -3,15 +3,16 @@ import type { Session } from "./auth.js";
 import type { Database } from "./database.js";
 import {
   applyCatalogue,
+  cancelCataloguePreview,
   CatalogueError,
-  createCataloguePreview,
+  prepareCataloguePreview,
   getCatalogueStatus,
   MAX_CATALOGUE_BYTES,
   parseCatalogue,
   SEARCH_LIMIT,
-  searchCatalogue,
   undoCatalogue,
 } from "./catalogue.js";
+import { findParts } from "./search.js";
 import { isTier, tradePriceCents, type Tier } from "./pricing.js";
 import { errorView, loginView, previewView, staffView, tradeView } from "./views.js";
 
@@ -171,16 +172,15 @@ async function preview(db: Database, session: Session, form: FormData): Promise<
   }
 
   const parsed = parseCatalogue(source);
-  const previewId = parsed.parts.length
-    ? await createCataloguePreview(db, session.user.id, parsed.parts)
-    : "";
+  const { previewId, changes } = await prepareCataloguePreview(db, session.user.id, parsed.parts);
   return page(previewView({
     name: session.user.name,
     csrf: session.csrf,
     previewId,
+    changes,
     preview: parsed,
     filename: file.name.slice(0, 140),
-  }), previewId ? 200 : 422);
+  }), parsed.parts.length ? 200 : 422);
 }
 
 async function staffAction(
@@ -192,6 +192,10 @@ async function staffAction(
 ): Promise<Response> {
   try {
     if (pathname === "/staff/preview") return await preview(db, session, form);
+    if (pathname === "/staff/cancel") {
+      await cancelCataloguePreview(db, field(form, "previewId"), session.user.id);
+      return redirect("/staff");
+    }
     if (pathname === "/staff/import") {
       await applyCatalogue(db, field(form, "previewId"), session.user.id);
       return redirect("/staff?notice=imported");
@@ -239,17 +243,18 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
 
   const customerId = /^\/staff\/customers\/([a-z0-9-]{1,60})\/tier$/.exec(pathname)?.[1];
   const staffPost = method === "POST" && (
-    pathname === "/staff/preview" || pathname === "/staff/import" || pathname === "/staff/undo" || !!customerId
+    ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname) || !!customerId
   );
   const logout = method === "POST" && pathname === "/logout";
-  if (!(method === "GET" && ["/", "/trade", "/staff"].includes(pathname)) && !staffPost && !logout) {
+  const staffPage = pathname === "/staff" || pathname === "/staff/sample.csv";
+  if (!(method === "GET" && (pathname === "/" || pathname === "/trade" || staffPage)) && !staffPost && !logout) {
     throw new RequestError(404, "This page could not be found.");
   }
 
   const session = await readSession(db, request);
   if (pathname === "/") return session ? redirect(landing(session)) : signInPage(request.method);
   if (!session) return redirect("/");
-  if ((pathname === "/staff" || staffPost) && session.user.role !== "staff") {
+  if ((staffPage || staffPost) && session.user.role !== "staff") {
     throw new RequestError(403, "This page is available to Ballykeel staff.");
   }
   if (pathname === "/trade" && session.user.role !== "trade") {
@@ -269,18 +274,39 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     const code = searchParams.get("notice") ?? "";
     return staffDashboard(db, session, { notice: Object.hasOwn(notices, code) ? notices[code] : undefined });
   }
+  if (pathname === "/staff/sample.csv") {
+    // Keep the sample private and available without filesystem access on Workers.
+    const sample = [
+      "part_number,description,list_price,stock",
+      "BRK-1042,Front brake pads Ford Focus 2015-2018,58.00,15",
+      'LMP-5540,"Headlamp bulb H7, 12V 55W",5.95,25',
+      "EXH-7710,Exhaust clamp 50mm,,15",
+      "",
+    ].join("\r\n");
+    return new Response(sample, { headers: {
+      ...pageHeaders,
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="friday-update.csv"',
+    } });
+  }
 
   if (session.user.role !== "trade") throw new RequestError(403, "A trade account is required.");
   const tier = session.user.tier;
   const query = (searchParams.get("q") ?? "").trim().slice(0, 100);
-  const matches = query ? await searchCatalogue(db, query) : [];
+  const inStockOnly = searchParams.get("stock") === "1";
+  const requestedPage = searchParams.get("page") ?? "";
+  const matches = await findParts(db, query, inStockOnly, /^\d{1,8}$/.test(requestedPage) ? Number(requestedPage) : 1);
   return page(tradeView({
     name: session.user.name,
     tier,
     csrf: session.csrf,
     query,
-    hasMore: matches.length > SEARCH_LIMIT,
-    results: matches.slice(0, SEARCH_LIMIT).map((part) => ({
+    inStockOnly,
+    total: matches.total,
+    currentPage: matches.page,
+    pages: matches.pages,
+    pageSize: SEARCH_LIMIT,
+    results: matches.parts.map((part) => ({
       partNumber: part.partNumber,
       description: part.description,
       priceCents: tradePriceCents(part.listPriceCents, tier),

@@ -1,8 +1,8 @@
 # Project note
 
-Codex helped implement and test the Ballykeel Parts Portal. Staff can preview a CSV, publish valid rows, undo the latest import and change a trade account’s price level. Garages search by part number or description and see their own ex-VAT price and whether the part is in stock.
+Codex helped implement and test the Ballykeel Parts Portal. Garages can browse parts, search by code or description and filter by availability. The server calculates each garage’s ex-VAT price from its signed-in account. Staff can change price levels, compare a CSV with the live catalogue and undo the latest update.
 
-I treated uploads as updates by part number and kept existing parts that were absent from the file. The last valid occurrence of a duplicate wins. With more time, I would add staff change history and individual, managed accounts for a small garage pilot.
+I treated uploads as updates by part number. Missing parts stay in the catalogue, the last valid duplicate wins and uploading an identical file preserves the previous undo. With more time, I would add staff change history and individual, managed accounts for a small garage pilot.
 
 Codex initially used the CSV library’s line counter for validation messages. A Windows CSV with a quoted multiline description exposed an off-by-one error. The parser now normalises line endings, and a regression test checks the reported line.
 

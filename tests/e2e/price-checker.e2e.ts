@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 const password = 'BallykeelDemo2026!';
@@ -104,6 +105,7 @@ for (const garage of garages) {
 
     const staffPage = await page.request.get('/staff', { maxRedirects: 0 });
     expect(staffPage.status()).toBe(403);
+    expect((await page.request.get('/staff/sample.csv')).status()).toBe(403);
     const csrf = await page.locator('form[action="/logout"] [name="csrf"]').inputValue();
     const staffMutation = await staffPost(page, '/staff/customers/oak/tier', {
       csrf, previousTier: 'Gold', tier: 'Bronze',
@@ -111,6 +113,35 @@ for (const garage of garages) {
     expect(staffMutation).toBe(403);
   });
 }
+
+test('a garage can browse, search and clear stock filters on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page, garages[0].email);
+  const rows = page.locator('.part-row');
+  const inStock = page.getByRole('checkbox', { name: 'In stock only' });
+  const catalogue = page.getByRole('heading', { name: 'Parts catalogue' });
+  await expect(catalogue).toBeVisible();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.filter({ hasText: 'WPR-2400' })).toContainText('Out of stock');
+  expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  for (const query of ['focus brake', 'brk1042']) {
+    await search(page, query);
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('BRK-1042');
+    await expect(rows).toContainText(garages[0].price);
+  }
+
+  await inStock.check();
+  await search(page, 'wiper');
+  await expect(inStock).toBeChecked();
+  await expect(rows).toHaveCount(0);
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  await expect(catalogue).toBeVisible();
+  await expect(inStock).not.toBeChecked();
+  await expect(page.getByLabel('Part number or description')).toHaveValue('');
+  await expect(rows).toHaveCount(5);
+});
 
 test('staff can preview a mixed file, confirm it once, change a tier and undo the import', async ({
   page: staff,
@@ -135,6 +166,11 @@ test('staff can preview a mixed file, confirm it once, change a tier and undo th
       );
       await expect(staff.getByRole('heading', { name: 'Review catalogue upload' })).toBeVisible();
       await expect(staff.getByRole('heading', { name: 'Rows skipped' })).toBeVisible();
+      const pads = staff.getByRole('row').filter({ hasText: 'BRK-1042' });
+      await expect(pads).toContainText('Updated');
+      await expect(pads.locator('td del')).toContainText(['€52.00', '22']);
+      await expect(pads.locator('td ins')).toContainText(['€60.00', '10']);
+      await expect(staff.getByRole('row').filter({ hasText: 'CHK-9070' })).toContainText('New');
       const sensor = staff.getByRole('rowheader').filter({ hasText: 'CHK-9070' });
       await expect(sensor).toContainText('Sample sensor, <em>left</em> & "right"');
 
@@ -186,6 +222,52 @@ test('staff can preview a mixed file, confirm it once, change a tier and undo th
   }
 });
 
+test('repeating the sample upload leaves the last real change available to undo', async ({ page }) => {
+  await signIn(page, staffEmail);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download sample CSV' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('friday-update.csv');
+  const sample = await readFile(await download.path(), 'utf8');
+  const example = await readFile(new URL('../../examples/friday-update.csv', import.meta.url), 'utf8');
+  expect(sample.replaceAll('\r\n', '\n').trimEnd()).toBe(example.replaceAll('\r\n', '\n').trimEnd());
+
+  await offerCsv(page, sample);
+  await expect(page.getByText('EXH-7710 is missing a list price.')).toBeVisible();
+  const apply = page.getByRole('button', { name: 'Apply catalogue' });
+  await apply.click();
+  await offerCsv(page, sample);
+  await expect(page.getByRole('heading', { name: 'No changes to apply' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Unchanged' })).toHaveCount(2);
+  await expect(apply).toHaveCount(0);
+  await page.goto('/staff');
+  await undoUpload(page);
+  await offerCsv(page, sample);
+  await expect(page.getByRole('row').filter({ hasText: 'BRK-1042' }).locator('td del')).toContainText(['€52.00', '22']);
+  await expect(page.getByRole('row').filter({ hasText: 'LMP-5540' })).toContainText('New');
+});
+
+test('staff can isolate changes and permanently cancel a preview', async ({ page }) => {
+  await signIn(page, staffEmail);
+  const preview = await prepareImport(page,
+    'BRK-1042,Front brake pads Ford Focus 2015-2018,52.00,22',
+    'FLT-0310,Replacement oil filter,9.95,140',
+  );
+  const filter = page.getByLabel('Hide unchanged parts');
+  const rows = page.getByRole('rowheader');
+  await expect(rows).toHaveCount(2);
+  await filter.focus();
+  await page.keyboard.press('Space');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator('del')).toContainText('Oil filter VW 1.6 TDI');
+  await expect(rows.locator('ins')).toContainText('Replacement oil filter');
+  expect(await staffPost(page, '/staff/cancel', { previewId: preview.previewId })).toBe(403);
+  await page.getByRole('button', { name: 'Cancel upload' }).click();
+  await expect(page).toHaveURL(/\/staff$/);
+  expect(await staffPost(page, '/staff/import', preview)).toBe(409);
+  await expect(page.getByText('Undo last upload', { exact: true })).toHaveCount(0);
+});
+
 test('malformed files and files with no usable rows offer no publish action', async ({ page }) => {
   await signIn(page, staffEmail);
   for (const contents of [
@@ -202,26 +284,38 @@ test('malformed files and files with no usable rows offer no publish action', as
   }
 });
 
-test('staff can review all rows and garages see a limit notice only when results are omitted', async ({
+test('garages can page through every match while retaining the search and stock filter', async ({
   page: staff,
   browser,
   baseURL,
 }) => {
   const rows = Array.from({ length: 30 }, (_, index) => `LIMIT-${index},Green sample clip,3.00,10`);
   await signIn(staff, staffEmail);
-  await prepareImport(staff, ...rows, 'LIMIT-EXTRA,Yellow sample clip,7.00,5');
-  await expect(staff.getByRole('rowheader')).toHaveCount(31);
+  await prepareImport(staff, ...rows, 'LIMIT-EXTRA,Yellow sample clip,7.00,5', 'LIMIT-EMPTY,Blue sample clip,7.00,0');
+  await expect(staff.getByRole('rowheader')).toHaveCount(32);
   await staff.getByRole('button', { name: 'Apply catalogue' }).click();
   const trade = await browser.newPage({ baseURL });
   try {
     await signIn(trade, garages[2].email);
     await search(trade, 'Green sample clip');
     await expect(trade.getByText('30 matches', { exact: true })).toBeVisible();
+    const next = trade.getByRole('link', { name: 'Next page' });
+    const inStock = trade.getByRole('checkbox', { name: 'In stock only' });
+    await expect(next).toHaveCount(0);
+    await inStock.check();
     await search(trade, 'sample clip');
-    await expect(trade.getByText(/Showing the first 30 matches/)).toBeVisible();
-    await expect(trade.getByRole('listitem')).toHaveCount(30);
-    await search(trade, 'LIMIT-EXTRA');
-    await expect(trade.getByText('Yellow sample clip', { exact: true })).toBeVisible();
+    const firstRange = trade.getByText('1–30 of 31 matches');
+    await expect(firstRange).toBeVisible();
+    await expect(trade.locator('.part-row')).toHaveCount(30);
+    await next.click();
+    await expect(inStock).toBeChecked();
+    await expect(trade.getByLabel('Part number or description')).toHaveValue('sample clip');
+    await expect(trade.locator('.part-row')).toHaveCount(1);
+    await expect(trade.locator('.part-row')).toContainText('Yellow sample clip');
+    await expect(next).toHaveCount(0);
+    await trade.getByRole('link', { name: 'Previous page' }).click();
+    await expect(firstRange).toBeVisible();
+    await expect(inStock).toBeChecked();
     await undoUpload(staff);
   } finally {
     await trade.close();
