@@ -22,22 +22,25 @@ const buyer: Session = {
   csrf: 'buyer-csrf-token',
 };
 
-const initialChange = {
-  partNumber: code, expectedStock: 22, mode: 'set' as const, quantity: 3, reason: 'Stock count',
-};
 const filters = (search = '') => readInventoryFilters(new URLSearchParams(search));
 
 describe('stock management', () => {
   let sqlite: DatabaseSync;
   let db: Database;
 
-  beforeEach(() => {
+  let initialChange: Parameters<typeof updateStock>[2];
+  const version = async () => (await getInventoryPart(db, code))!.version;
+
+  beforeEach(async () => {
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec('PRAGMA foreign_keys = ON');
     for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0010_inventory', '0012_images']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
+    initialChange = {
+      partNumber: code, expectedStock: 22, expectedVersion: await version(), mode: 'set', quantity: 3, reason: 'Stock count',
+    };
     return () => sqlite.close();
   });
 
@@ -89,7 +92,9 @@ describe('stock management', () => {
   it('sets stock, adjusts by negative quantities and logs the employee, reason and delta', async () => {
     expect((await inventoryHistory(db, '', 1)).total).toBe(0);
     await updateStock(db, staffId, initialChange);
-    await updateStock(db, staffId, { ...initialChange, expectedStock: 3, mode: 'adjust', quantity: -2, reason: ' Damaged package ' });
+    await updateStock(db, staffId, {
+      ...initialChange, expectedStock: 3, expectedVersion: await version(), mode: 'adjust', quantity: -2, reason: ' Damaged package ',
+    });
     expect(await getInventoryPart(db, code)).toMatchObject({ stock: 1 });
     const history = await inventoryHistory(db, code, 1);
     expect(history).toMatchObject({
@@ -119,10 +124,25 @@ describe('stock management', () => {
     expect((await inventoryHistory(db, code, 1)).events.map(event => event.reason)).toEqual(['Winning count']);
   });
 
+  it('lets counts for other parts proceed and detects a stock change followed by an import undo', async () => {
+    const filter = (await getInventoryPart(db, 'FLT-0310'))!;
+    const preview = await prepareCataloguePreview(db, staffId, [
+      { partNumber: code, description: 'Brake pads', listPriceCents: 5200, stock: 15 },
+    ]);
+    await applyCatalogue(db, preview.previewId, staffId);
+    await undoCatalogue(db, 1);
+    await expect(updateStock(db, staffId, initialChange)).rejects.toMatchObject({ status: 409 });
+    await updateStock(db, staffId, {
+      ...initialChange, partNumber: filter.partNumber, expectedStock: filter.stock, expectedVersion: filter.version,
+    });
+    expect(await getInventoryPart(db, code)).toMatchObject({ stock: 22 });
+    expect(await getInventoryPart(db, filter.partNumber)).toMatchObject({ stock: 3 });
+  });
+
   it('rejects invalid quantities, blank reasons and mutations by trade or suspended staff', async () => {
     for (const fields of [
       { quantity: -1 }, { quantity: 1_000_001 }, { quantity: 0.5 }, { quantity: 22 },
-      { expectedStock: -1 }, { reason: ' ' }, { reason: 'a'.repeat(241) },
+      { expectedStock: -1 }, { reason: ' ' }, { reason: 'a'.repeat(241) }, { reason: '\0' },
     ]) await expect(updateStock(db, staffId, { ...initialChange, ...fields })).rejects.toMatchObject({ status: 422 });
     await expect(updateStock(db, staffId, { ...initialChange, partNumber: 'MISSING' })).rejects.toMatchObject({ status: 404 });
     await expect(updateStock(db, buyer.user.id, initialChange)).rejects.toMatchObject({ status: 403 });
@@ -150,7 +170,7 @@ describe('stock management', () => {
     const stale = await prepareCataloguePreview(db, staffId, [
       { partNumber: code, description: 'Brake pads', listPriceCents: 5200, stock: 40 },
     ]);
-    await updateStock(db, staffId, { ...initialChange, expectedStock: 23 });
+    await updateStock(db, staffId, { ...initialChange, expectedStock: 23, expectedVersion: await version() });
     await expect(applyCatalogue(db, stale.previewId, staffId)).rejects.toThrow(/no longer available/);
     await expect(undoCatalogue(db, 2)).rejects.toThrow(/can no longer be undone/);
     expect(sqlite.prepare('SELECT count(*) AS total FROM catalogue_undo').get()?.total).toBe(0);
@@ -208,10 +228,13 @@ describe('stock management', () => {
     const selectedUrl = new URL('?part=BRK-1042', url);
     const start = await (await inventoryRoute(db, staff, selectedUrl)).text();
     expect(start).toContain('data-testid="adjustment-stock">22');
+    expect(start).toContain('name="expectedVersion"');
+    expect(start).toContain('List price €52.00 ex VAT');
     expect(start).toContain('staff-csrf-token');
     const form = new FormData();
     for (const [name, value] of Object.entries({
-      partNumber: code, mode: 'set', expectedStock: '22', quantity: '4', reason: 'Recount <loading bay>',
+      partNumber: code, mode: 'set', expectedStock: '22', expectedVersion: initialChange.expectedVersion,
+      quantity: '4', reason: 'Recount <loading bay>',
     })) form.append(name, value);
 
     const response = await inventoryRoute(db, staff, url, form);

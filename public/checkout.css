@@ -68,6 +68,8 @@
 .cart-layout .order-payable { padding-top: 7px; margin-top: 2px; }
 .cart-layout .line-total { font-variant-numeric: tabular-nums; }
 .cart-edit.edited + .line-total { color: #77400d; }
+.cart-edits.editing { color: #77400d; }
+.cart-edit .text-action:disabled { color: var(--muted); text-decoration: none; cursor: not-allowed; }
 .order-side form #unsaved-cart { margin: 8px 0 0; }
 
 .offer-list { list-style: none; padding: 0; display: grid; gap: 10px; }

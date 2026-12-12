@@ -231,6 +231,30 @@ for (const actor of ['garage', 'staff']) {
   });
 }
 
+test('a price level change blocks a stale add until the garage sees the new price', async ({ page, staff }) => {
+  const email = await requestAccount(page);
+  await approveAndSignIn(page, staff, email);
+  const row = page.locator('#part-BRK-1042');
+  const price = row.locator('.part-price strong');
+  await expect(price).toHaveText('€46.80');
+  await staff.goto('/staff');
+  const customer = staff.locator('.customer-row').filter({ hasText: email });
+  await customer.getByRole('combobox').selectOption('Gold');
+  await customer.getByRole('button', { name: 'Save level' }).click();
+  await expect(customer.getByRole('combobox')).toHaveValue('Gold');
+  const add = row.getByRole('button', { name: 'Add to cart' });
+  await add.click();
+  await expect(row.getByRole('alert')).toContainText('price or stock changed');
+  await expect(page.locator('.cart-count')).toHaveText('0');
+  await row.getByRole('link', { name: 'Refresh catalogue' }).click();
+  await expect(price).toHaveText('€41.60');
+  await expect(row.locator('[name=previous]')).toHaveValue('0');
+  await add.click();
+  await expect(row.getByRole('status')).toHaveText('1 in cart');
+  await row.locator('.cart-indicator').click();
+  await expect(page.locator('.line-total')).toHaveText('€41.60');
+});
+
 test('a price level change invalidates a review and the new price is shown before checkout', async ({ page, staff }) => {
   const email = await requestAccount(page);
   await approveAndSignIn(page, staff, email);

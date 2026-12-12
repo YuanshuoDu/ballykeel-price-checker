@@ -5,8 +5,9 @@ import { changeAddress, listAddresses, saveAddress } from '../src/addresses';
 import type { Session } from '../src/auth';
 import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalogue } from '../src/catalogue';
 import {
-  cartCount, changeCart, checkout, getCart, getOrder, listOrders, quoteCart, setCoupon, updateOrder,
+  cartCount, changeCart, checkout, getCart, getOrder, listOrders, quoteCart, setCoupon, updateCartQuantities, updateOrder,
 } from '../src/commerce';
+import { cartRoute } from '../src/commerce-routes';
 import { createCoupon, listCoupons, setCouponActive } from '../src/coupons';
 import { saveDiscount, setDiscountActive } from '../src/discounts';
 import type { Database } from '../src/database';
@@ -77,6 +78,75 @@ describe('trade ordering', () => {
   function offer(percent = 20, expectedVersion = 0, partNumber = pads) {
     return saveDiscount(db, staff, { partNumber, percent, expectedVersion, startsAt: null, endsAt: null });
   }
+
+  it('checks the displayed part and twice-rounded sale price before a native or quick add', async () => {
+    const { session } = await deliveryAddress();
+    const url = new URL('https://test.example/cart/add');
+    const form = new FormData();
+    form.set('partNumber', filter);
+    form.set('quantity', '1');
+    form.set('previous', '0');
+    const description = sqlite.prepare('SELECT description FROM parts WHERE part_number = ?').get(filter)!.description;
+    const original = { tier: 'Bronze', description, priceCents: 896 };
+    const add = (value: unknown, json = false) => {
+      form.set('displayed', JSON.stringify(value));
+      return cartRoute(db, session, url, form, json);
+    };
+    expect((await add({})).status).toBe(422);
+    expect((await add({ ...original, priceCents: -1 }, true)).status).toBe(422);
+    expect((await add({ ...original, description: 'Former part' })).status).toBe(409);
+    expect((await add({ ...original, tier: 'Silver' }, true)).status).toBe(409);
+    await offer(20, 0, filter);
+    expect((await add(original)).status).toBe(409);
+    expect((await add(original, true)).status).toBe(409);
+    expect((await getCart(db, harbour)).itemCount).toBe(0);
+    const current = { ...original, priceCents: 717 };
+    expect((await add(current, true)).status).toBe(200);
+    form.set('previous', '1');
+    sqlite.prepare('UPDATE parts SET list_price_cents = 1495 WHERE part_number = ?').run(filter);
+    expect((await add(current)).status).toBe(409);
+    expect((await getCart(db, harbour)).itemCount).toBe(1);
+  });
+
+  it('updates all edited cart lines together without overwriting another garage or changing stock', async () => {
+    const { session, address } = await deliveryAddress();
+    for (const id of [harbour, lee]) {
+      await changeCart(db, id, pads, 'add', 1);
+      await changeCart(db, id, filter, 'add', 1);
+    }
+    const before = stock();
+    const form = new FormData();
+    form.set('edits', JSON.stringify([[pads, 1, 2], [filter, 1, 3]]));
+    form.set('fulfilment', 'delivery');
+    form.set('addressId', address.id);
+    const url = new URL('https://test.example/cart/update');
+    const updated = await cartRoute(db, session, url, form);
+    expect(updated.headers.get('Location')).toBe('/cart?notice=updated&delivery=' + address.id);
+    expect((await getCart(db, harbour)).items.map(item => item.quantity)).toEqual([2, 3]);
+    expect((await getCart(db, lee)).items.map(item => item.quantity)).toEqual([1, 1]);
+    expect(stock()).toBe(before);
+    expect((await cartRoute(db, session, url, form)).status).toBe(409);
+    form.set('quantity', '4');
+    expect((await cartRoute(db, session, url, form)).status).toBe(422);
+    const stale = await cartRoute(db, session, new URL('https://test.example/cart?delivery=deleted'));
+    const html = await stale.text();
+    expect(html).toContain('<option value="" selected>Choose a delivery address</option>');
+    expect(html).toContain('href="/account/addresses?return=cart"');
+  });
+
+  it('rejects invalid batches and writes nothing if one line has changed, disappeared or exceeds stock', async () => {
+    await changeCart(db, harbour, pads, 'add', 1);
+    await changeCart(db, harbour, filter, 'add', 1);
+    const edit = [filter, 1, 3];
+    for (const invalid of [[pads, 1, 0], [pads, 1, 2.5], [pads, 1, 100], edit]) {
+      await expect(updateCartQuantities(db, harbour, [edit, invalid])).rejects.toMatchObject({ code: 'invalid' });
+    }
+    for (const conflict of [[pads, 2, 3], [pads, 1, 99], [battery, 1, 2]]) {
+      await expect(updateCartQuantities(db, harbour, [edit, conflict])).rejects.toMatchObject({ code: 'conflict' });
+      expect((await getCart(db, harbour)).items.map(item => item.quantity)).toEqual([1, 1]);
+    }
+    await expect(updateCartQuantities(db, staff, [edit, [pads, 1, 2]])).rejects.toMatchObject({ code: 'forbidden' });
+  });
 
   it('rounds VAT once on the final net amount and keeps a zero total distinct from a historical order', async () => {
     await changeCart(db, harbour, filter, 'add', 2);

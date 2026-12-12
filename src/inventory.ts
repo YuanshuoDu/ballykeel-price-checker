@@ -10,6 +10,7 @@ const INVENTORY_PATH = '/staff/inventory';
 export type StockFilter = 'all' | 'in-stock' | 'low' | 'empty';
 type InventoryRow = { partNumber: string; description: string; stock: number; listPriceCents: number; imageId: string | null };
 export type InventoryPart = InventoryRow & { partType: string };
+export type StockAdjustmentPart = InventoryPart & { version: string };
 const SORT_COLUMNS = {
   part: 'partNumber', 'stock-asc': 'stock ASC, partNumber', 'stock-desc': 'stock DESC, partNumber',
   'price-asc': 'listPriceCents ASC, partNumber', 'price-desc': 'listPriceCents DESC, partNumber',
@@ -36,7 +37,10 @@ export type InventoryChange = {
   createdAt: number;
 };
 export type InventoryHistory = Pagination & { events: InventoryChange[] };
-type StockUpdate = { partNumber: string; expectedStock: number; mode: 'set' | 'adjust'; quantity: number; reason: string };
+type StockUpdate = {
+  partNumber: string; expectedStock: number; expectedVersion: string;
+  mode: 'set' | 'adjust'; quantity: number; reason: string;
+};
 
 export const STOCK_FILTERS: Readonly<Record<StockFilter, string>> = {
   all: 'All stock levels',
@@ -130,9 +134,15 @@ export async function listInventory(db: Database, filters: InventoryFilters): Pr
   return { parts, total, pageCount, page, counts: { all, inStock, low, empty } };
 }
 
-export async function getInventoryPart(db: Database, code: string): Promise<InventoryPart | null> {
-  const row = await db.prepare(`SELECT ${PART_COLUMNS} WHERE p.part_number = ?`).bind(code).first<InventoryRow>();
-  return row && inventoryPart(row);
+// A cancellation, undo or replacement can bring the visible quantity back to
+// the same number. Price and description edits do not create stock movements.
+const PART_VERSION = `json_array(p.list_price_cents, p.description,
+  (SELECT max(id) FROM inventory_log WHERE part_number = p.part_number))`;
+
+export async function getInventoryPart(db: Database, code: string): Promise<StockAdjustmentPart | null> {
+  const row = await db.prepare(`SELECT ${PART_VERSION} AS version, ${PART_COLUMNS} WHERE p.part_number = ?`)
+    .bind(code).first<InventoryRow & { version: string }>();
+  return row && { ...inventoryPart(row), version: row.version };
 }
 
 export async function inventoryHistory(db: Database, part: string, pageNumber: number): Promise<InventoryHistory> {
@@ -175,7 +185,10 @@ export async function updateStock(db: Database, staffId: string, change: StockUp
   if (!Number.isSafeInteger(change.expectedStock) || change.expectedStock < 0) {
     throw new InventoryError(422, 'The previous quantity was invalid. Refresh the inventory page.');
   }
-  if (!reason || reason.length > 240) throw new InventoryError(422, 'Enter a stock change reason of 1 to 240 characters.');
+  if (!change.expectedVersion) throw new InventoryError(409, 'Refresh inventory before saving this stock adjustment.');
+  if (!reason || reason.length > 240 || reason.includes('\0')) {
+    throw new InventoryError(422, 'Enter a stock change reason of 1 to 240 characters.');
+  }
   if (!Number.isSafeInteger(change.quantity) || Math.abs(change.quantity) > MAX_STOCK) {
     throw new InventoryError(422, 'Enter a whole quantity from −1,000,000 to 1,000,000.');
   }
@@ -188,9 +201,9 @@ export async function updateStock(db: Database, staffId: string, change: StockUp
     db.prepare(`
       INSERT INTO inventory_context (id, source, actor_id, actor_name, reason, reference)
       SELECT 1, 'manual', person.id, person.name, ?, ? FROM users AS person
-      JOIN parts AS part ON part.part_number = ? AND part.stock = ? AND part.stock <> ?
+      JOIN parts AS p ON p.part_number = ? AND p.stock = ? AND p.stock <> ? AND ${PART_VERSION} = ?
       WHERE ${STAFF_ACCESS}
-    `).bind(reason, reference, code, change.expectedStock, next, staffId),
+    `).bind(reason, reference, code, change.expectedStock, next, change.expectedVersion, staffId),
     db.prepare(`UPDATE parts SET stock = ? WHERE part_number = ? AND ${claimed}`).bind(next, code, reference),
     db.prepare(`DELETE FROM catalogue_undo WHERE ${claimed}`).bind(reference),
     db.prepare(`
@@ -205,6 +218,9 @@ export async function updateStock(db: Database, staffId: string, change: StockUp
   const part = await getInventoryPart(db, code);
   if (!part) throw new InventoryError(404, 'That part is no longer in the catalogue.');
   if (part.stock !== change.expectedStock) throw new InventoryError(409, STALE_STOCK);
+  if (part.version !== change.expectedVersion) {
+    throw new InventoryError(409, 'The part or its stock history changed. Review the current details before saving.');
+  }
   if (part.stock === next) throw new InventoryError(422, 'Enter a quantity that changes the current stock.');
   throw new InventoryError(409, STALE_STOCK);
 }

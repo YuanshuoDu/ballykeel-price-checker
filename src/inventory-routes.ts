@@ -38,6 +38,7 @@ export async function inventoryRoute(db: Database, session: Session, url: URL, f
       await updateStock(db, session.user.id, {
         partNumber: filters.part,
         expectedStock: amount(field(form, 'expectedStock'), false),
+        expectedVersion: field(form, 'expectedVersion'),
         mode: fields.mode,
         quantity: amount(field(form, 'quantity').trim(), true),
         reason: field(form, 'reason'),

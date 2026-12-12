@@ -1,5 +1,5 @@
 import { activeTradeSession } from './accounts.js';
-import { addressInput, changeAddress, fieldNames, listAddresses, saveAddress } from './addresses.js';
+import { addressInput, addressLimit, changeAddress, fieldNames, listAddresses, saveAddress } from './addresses.js';
 import { addressBookView, addressFormView } from './address-views.js';
 import type { Session } from './auth.js';
 import type { Database } from './database.js';
@@ -36,6 +36,9 @@ export async function addressRoute(
   if (match && !address) throw new RequestError(404, 'This address could not be found.');
 
   if (!form) {
+    if (action === 'new' && addresses.length >= addressLimit) {
+      return page(addressBookView(user, addresses, fromCart, { error: 'Your address book is full.' }), 409);
+    }
     if (editing) return page(addressFormView(user, fromCart, address));
     const key = url.searchParams.get('notice') ?? '';
     const notice = Object.hasOwn(messages, key) ? messages[key] : undefined;
@@ -58,7 +61,7 @@ export async function addressRoute(
     } else if (address && (action === 'delete' || action === 'default')) {
       await changeAddress(db, session, address, action, field(form, 'previousDefault'));
     }
-    return redirect(base + '?notice=' + action);
+    return redirect(base + '?notice=' + action + (fromCart ? '&return=cart' : ''));
   } catch (error) {
     if (!(error instanceof RequestError)) throw error;
     if (error.status === 422) {
@@ -66,6 +69,14 @@ export async function addressRoute(
     }
     if (error.status !== 409) throw error;
     const latest = await listAddresses(db, session.user.id);
+    // Keep correctable input, but never let a stale edit adopt a newer version.
+    const canRetry = address
+      ? latest.some(a => a.id === address.id && String(a.version) === field(form, 'version'))
+      : latest.length < addressLimit;
+    if (editing && canRetry) {
+      return page(addressFormView(user, fromCart, address, addressInput(form),
+        'Check whether this address is already in your address book.'), 409);
+    }
     return page(addressBookView(user, latest, fromCart, { error: error.message }), error.status);
   }
 }

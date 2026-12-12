@@ -86,6 +86,46 @@ describe('trade address book', () => {
     expect((await listAddresses(db, 'harbour'))[0].postcode).toBe('');
   });
 
+  it('keeps the cart return path across address book actions and an invalid edit', async () => {
+    await visit('/new', sample);
+    await visit('/new', { ...sample, line1: 'Second yard' });
+    const [first, second] = await listAddresses(db, 'harbour');
+    const html = await (await visit('?return=cart')).text();
+    for (const action of ['edit', 'default', 'delete']) {
+      expect(html).toContain(`${base}/${second.id}/${action}?return=cart`);
+    }
+    const edit = '/' + second.id + '/edit?return=cart';
+    const invalid = await visit(edit, { ...sample, version: '1', line1: 'Bay & Co', phone: '123' });
+    expect(invalid.status).toBe(422);
+    const retry = await invalid.text();
+    expect(retry).toContain('value="Bay &amp; Co"');
+    expect(retry).toContain(`action="${base}${edit}"`);
+    const saved = await visit(edit, { ...sample, line1: 'Bay & Co', version: '1' });
+    expect(saved.headers.get('Location')).toBe('/cart?delivery=' + second.id);
+    const promoted = await visit('/' + second.id + '/default?return=cart', {
+      version: '2', previousDefault: first.id + ':1',
+    });
+    expect(promoted.headers.get('Location')).toBe(base + '?notice=default&return=cart');
+    const removed = await visit('/' + second.id + '/delete?return=cart', { version: '3' });
+    expect(removed.headers.get('Location')).toBe(base + '?notice=delete&return=cart');
+    expect(await (await visit('?return=other')).text()).not.toContain('return=cart');
+  });
+
+  it('checks duplicates on edit without rejecting the same address for a different garage', async () => {
+    await visit('/new', sample);
+    await visit('/new', { ...sample, line1: 'Another yard' });
+    const [, second] = await listAddresses(db, 'harbour');
+    const edit = '/' + second.id + '/edit';
+    const res = await visit(edit, { ...sample, version: '1', postcode: 'T12 AB34' });
+    expect(res.status).toBe(409);
+    const html = await res.text();
+    expect(html).toContain('id="line1"');
+    expect(html).toContain('value="8 Sample Lane"');
+    expect((await listAddresses(db, 'harbour'))[1]).toEqual(second);
+    await visit('/new', { ...sample, line1: 'Third yard' }, lee);
+    expect((await visit(edit, { ...sample, line1: 'Third yard', version: '1' })).status).toBe(303);
+  });
+
   it('preserves one default across promotions, competing selections and deletions', async () => {
     for (const line1 of ['First yard', 'Second yard', 'Third yard']) await visit('/new', { ...sample, line1 });
     const [a, b, c] = await listAddresses(db, 'harbour');
@@ -110,7 +150,11 @@ describe('trade address book', () => {
     await visit('/new', sample);
     const [old] = await listAddresses(db, 'harbour');
     await saveAddress(db, harbour, { ...sample, recipient: 'New recipient' }, old);
-    expect((await visit('/' + old.id + '/edit', { ...sample, version: '1' })).status).toBe(409);
+    const stale = await visit('/' + old.id + '/edit', { ...sample, version: '1' });
+    expect(stale.status).toBe(409);
+    const html = await stale.text();
+    expect(html).toContain('New recipient');
+    expect(html).not.toContain('id="recipient"');
     expect((await visit('/' + old.id + '/delete', { version: '1' })).status).toBe(409);
     await expect(saveAddress(db, harbour, sample, old)).rejects.toMatchObject({ status: 409 });
     await expect(changeAddress(db, harbour, old, 'delete', '')).rejects.toMatchObject({ status: 409 });
@@ -140,9 +184,16 @@ describe('trade address book', () => {
     await expect(visit('/unknown', sample)).rejects.toMatchObject({ status: 404 });
     await expect(visit('/new', { ...sample, user_id: 'lee' })).rejects.toMatchObject({ status: 400 });
     await visit('/new', sample);
-    expect((await visit('/new', { ...sample, postcode: 'T12 AB34' })).status).toBe(409);
+    const duplicate = await visit('/new', { ...sample, postcode: 'T12 AB34' });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.text()).toContain('value="8 Sample Lane"');
     for (let i = 1; i < addressLimit; i++) await saveAddress(db, harbour, { ...sample, line2: 'Unit ' + i });
     await expect(saveAddress(db, harbour, { ...sample, line2: 'Extra' })).rejects.toMatchObject({ status: 409 });
     expect(await listAddresses(db, 'harbour')).toHaveLength(addressLimit);
+    const full = await visit('/new?return=cart');
+    expect(full.status).toBe(409);
+    const html = await full.text();
+    expect(html).toContain('Back to cart');
+    expect(html).not.toContain('Save address');
   });
 });

@@ -4,12 +4,16 @@ const rows = [...document.querySelectorAll('.cart-edit')].map(form => {
   return {
     form, total, saved: total.textContent, unit: Number(form.dataset.unit),
     input: form.elements.quantity, previous: form.elements.previous.value,
+    update: form.querySelector('button.button'), remove: form.querySelector('button[formaction]'),
   };
 });
 const order = document.querySelector('form[action="/cart/review"]');
 const review = order.querySelector('button');
 const warning = document.getElementById('unsaved-cart');
+const editsNotice = document.querySelector('.cart-edits');
+const editsHelp = editsNotice.textContent;
 const addressPreview = document.getElementById('address-preview');
+const missingAddressText = addressPreview?.textContent;
 const couponButtons = [...document.querySelectorAll('.offers button:enabled')];
 const preview = document.getElementById('cart-preview');
 const unavailable = !preview || review.disabled;
@@ -52,14 +56,18 @@ function previewTotals(subtotal, count, valid) {
 }
 
 function reflectEdits() {
-  let edited = false;
+  const changes = rows.filter(row => row.input.value !== row.previous);
+  const edited = changes.length > 0;
+  const multiple = changes.length > 1;
   let valid = true;
   let count = 0;
   let subtotal = 0;
-  for (const { form, input, previous, unit, total, saved } of rows) {
+  for (const { form, input, previous, unit, total, saved, update, remove } of rows) {
     const changed = input.value !== previous;
     form.classList.toggle('edited', changed);
-    edited ||= changed;
+    update.disabled = input.disabled || (edited && !changed);
+    remove.disabled = multiple || (edited && !changed);
+    show(update, multiple && changed ? 'Update all' : 'Update');
     if (unavailable) continue;
     if (!input.validity.valid) {
       valid = false;
@@ -81,17 +89,40 @@ function reflectEdits() {
     }
   }
   warning.hidden = !edited;
+  editsNotice.classList.toggle('editing', edited);
+  show(editsNotice, !edited ? editsHelp : multiple ? 'Select Update all to save your edited quantities together.'
+    : 'Save your quantity change before removing other parts or applying coupons.');
   const missingAddress = order.elements.fulfilment.value === 'delivery' && !order.elements.addressId?.value;
   review.disabled = unavailable || edited || missingAddress;
   for (const action of couponButtons) {
     if (action.disabled !== edited) action.disabled = edited;
   }
   if (addressPreview) {
-    show(addressPreview, order.elements.addressId.selectedOptions[0]?.textContent ?? '');
+    show(addressPreview, order.elements.addressId.value
+      ? order.elements.addressId.selectedOptions[0].textContent : missingAddressText);
   }
 }
 
-for (const { form } of rows) form.addEventListener('input', reflectEdits);
+for (const { form } of rows) {
+  form.addEventListener('input', reflectEdits);
+  form.addEventListener('submit', event => {
+    if (event.submitter?.hasAttribute('formaction')) return;
+    for (const row of rows) {
+      if (row.input.value !== row.previous && !row.input.reportValidity()) {
+        event.preventDefault();
+        return;
+      }
+    }
+  });
+  form.addEventListener('formdata', event => {
+    const changes = rows.filter(row => row.input.value !== row.previous);
+    if (changes.length < 2) return;
+    const data = event.formData;
+    for (const key of ['partNumber', 'previous', 'quantity']) data.delete(key);
+    data.set('edits', JSON.stringify(changes.map(row =>
+      [row.form.elements.partNumber.value, Number(row.previous), row.input.valueAsNumber])));
+  });
+}
 order.addEventListener('change', event => {
   reflectEdits();
   if (event.target.name === 'addressId') settle(addressPreview);

@@ -1,4 +1,4 @@
-import type { Address } from './addresses.js';
+import { addressLimit, type Address } from './addresses.js';
 import { addressText } from './address-views.js';
 import { evaluateCoupon } from './coupons.js';
 import { discount } from './pricing.js';
@@ -126,6 +126,7 @@ type CartOptions = { addresses: Address[]; addressId?: string; notice?: string; 
 
 function fulfilment({ addresses, addressId }: CartOptions) {
   const delivery = addressId !== undefined;
+  const missing = delivery && !addresses.some(address => address.id === addressId);
   return `<fieldset class="fulfilment">
     <legend>Receive your parts</legend>
     <div class="receive-options">
@@ -136,14 +137,15 @@ function fulfilment({ addresses, addressId }: CartOptions) {
     <div class="delivery-info">
       ${addresses.length ? `<label for="delivery-address">Delivery address</label>
         <select id="delivery-address" name="addressId">
+          ${missing ? '<option value="" selected>Choose a delivery address</option>' : ''}
           ${addresses.map(a => `<option value="${h(a.id)}"${a.id === addressId ? ' selected' : ''}>${a.isDefault ? 'Default · ' : ''}${h(addressText(a))}</option>`).join('')}
         </select>
-        <p id="address-preview" aria-live="polite"></p>` : '<p class="help">Add an address to choose delivery.</p>'}
+        <p id="address-preview" aria-live="polite">${missing ? 'The previous address is unavailable. Select another address.' : ''}</p>` : '<p class="help">Add an address to choose delivery.</p>'}
       <p class="help">Demo delivery is free. Use fictional details only.</p>
     </div>
     <div class="address-links">
-      <a href="/account/addresses/new?return=cart">Add address</a>
-      ${addresses.length ? '<a href="/account/addresses">Address book</a>' : ''}
+      ${addresses.length < addressLimit ? '<a href="/account/addresses/new?return=cart">Add address</a>' : ''}
+      ${addresses.length ? '<a href="/account/addresses?return=cart">Address book</a>' : ''}
     </div>
   </fieldset>`;
 }
@@ -158,7 +160,7 @@ function editableLine(item: CartItem, csrf: string): string {
   const issue = !stock ? 'Unavailable. Remove this part to continue.' : 'Insufficient stock. Reduce the quantity or remove this part.';
   return `<li class="cart-row">
     ${itemName(item)}
-    <form method="post" action="/cart/update" class="cart-edit" data-unit="${item.unitPriceCents ?? ''}">
+    <form method="post" action="/cart/update" enctype="multipart/form-data" class="cart-edit" data-unit="${item.unitPriceCents ?? ''}">
       ${csrfField(csrf)}
       <input type="hidden" name="partNumber" value="${h(partNumber)}">
       <input type="hidden" name="previous" value="${quantity}">
@@ -186,7 +188,7 @@ export function cartView(user: SignedIn, cart: Cart, options: CartOptions) {
       <div class="cart-main">
         <section class="panel portal-panel">
           <h2>Parts in your cart</h2>
-          <p class="muted">Select Update after changing a quantity. Stock is reserved when you place the order.</p>
+          <p class="muted cart-edits" role="status">Select Update after changing a quantity. Stock is reserved when you place the order.</p>
           <ul class="portal-list">${cart.items.map(item => editableLine(item, user.csrf)).join('')}</ul>
         </section>
         ${offers(cart, user.csrf)}

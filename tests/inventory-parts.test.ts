@@ -5,7 +5,7 @@ import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalo
 import { changeCart, checkout, getCart, getOrder, quoteCart, setCoupon, updateOrder } from '../src/commerce';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
-import { inventoryHistory, updateStock } from '../src/inventory';
+import { getInventoryPart, inventoryHistory, updateStock } from '../src/inventory';
 import { createInventoryPart, deleteInventoryPart } from '../src/inventory-parts';
 import { findParts, readFilters } from '../src/search';
 
@@ -97,10 +97,13 @@ describe('manual inventory additions and removals', () => {
   });
 
   it('checks the revision inside the batch when a stock adjustment wins the race', async () => {
+    const original = (await getInventoryPart(db, code))!;
     const racing: Database = {
       prepare: sql => db.prepare(sql),
       async batch(statements) {
-        await updateStock(db, staff, { partNumber: code, expectedStock: 22, mode: 'set', quantity: 3, reason: 'Count' });
+        await updateStock(db, staff, {
+          partNumber: code, expectedStock: 22, expectedVersion: original.version, mode: 'set', quantity: 3, reason: 'Count',
+        });
         return db.batch(statements);
       },
     };
@@ -122,6 +125,43 @@ describe('manual inventory additions and removals', () => {
     await deleteInventoryPart(db, staff, remove, 1);
     expect(await getOrder(db, buyer, id)).toEqual(receipt);
     expect(await getOrder(db, staff, id)).toEqual(receipt);
+  });
+
+  it('rejects a count for a deleted part even if a replacement has the same code and quantity', async () => {
+    const original = (await getInventoryPart(db, code))!;
+    await deleteInventoryPart(db, staff, remove, 0);
+    await createInventoryPart(db, staff, { ...input, partNumber: code, stock: '22' }, 1);
+    await expect(updateStock(db, staff, {
+      partNumber: code, expectedStock: original.stock, expectedVersion: original.version,
+      mode: 'set', quantity: 3, reason: 'Count from the previous shelf',
+    })).rejects.toMatchObject({ status: 409 });
+    expect(await getInventoryPart(db, code)).toMatchObject({ stock: 22, listPriceCents: 1230 });
+    expect((await inventoryHistory(db, code, 1)).total).toBe(2);
+  });
+
+  it('rejects stale counts after checkout and cancellation return the stock to its starting value', async () => {
+    const original = (await getInventoryPart(db, code))!;
+    await changeCart(db, buyer, code, 'add', 2);
+    const id = await checkout(db, buyer, (await quoteCart(db, buyer)).quoteToken);
+    await updateOrder(db, buyer, id, 'Submitted', 'Cancelled');
+    await expect(updateStock(db, staff, {
+      partNumber: code, expectedStock: original.stock, expectedVersion: original.version,
+      mode: 'adjust', quantity: 2, reason: 'Returned units',
+    })).rejects.toMatchObject({ status: 409 });
+    expect((await getInventoryPart(db, code))?.stock).toBe(22);
+    expect((await inventoryHistory(db, code, 1)).total).toBe(2);
+  });
+
+  it('keeps the import undo available when a pre-import count is submitted after a price-only change', async () => {
+    const original = (await getInventoryPart(db, code))!;
+    const preview = await prepareCataloguePreview(db, staff, [{ ...original, listPriceCents: 5600 }]);
+    await applyCatalogue(db, preview.previewId, staff);
+    await expect(updateStock(db, staff, {
+      partNumber: code, expectedStock: original.stock, expectedVersion: original.version,
+      mode: 'set', quantity: 20, reason: 'Earlier count',
+    })).rejects.toMatchObject({ status: 409 });
+    await undoCatalogue(db, 1);
+    expect(await getInventoryPart(db, code)).toMatchObject({ stock: 22, listPriceCents: 5200 });
   });
 
   it('removes associated photos, discounts, cart lines and reviews while retaining unrelated carts', async () => {

@@ -59,6 +59,7 @@ function validate(input: AddressInput): AddressInput {
 
 const ownedVersion = `id = ? AND version = ? AND user_id = (SELECT id FROM users WHERE ${activeTradeSession})`;
 const conflict = 'The address book changed. Check the latest details and try again.';
+const sameDetails = `recipient = ? AND line1 = ? AND line2 = ? AND city = ? AND county = ? AND postcode = ? AND phone = ?`;
 
 export async function saveAddress(db: Database, session: Session, input: AddressInput, existing?: Address) {
   const values = validate(input);
@@ -68,7 +69,10 @@ export async function saveAddress(db: Database, session: Session, input: Address
     const result = await db.prepare(`
       UPDATE addresses SET recipient = ?, line1 = ?, line2 = ?, city = ?, county = ?, postcode = ?, phone = ?,
         version = version + 1 WHERE ${ownedVersion}
-    `).bind(...fields, existing.id, existing.version, ...owner).run();
+        AND NOT EXISTS (
+          SELECT 1 FROM addresses a WHERE a.user_id = addresses.user_id AND a.id <> addresses.id AND ${sameDetails}
+        )
+    `).bind(...fields, existing.id, existing.version, ...owner, ...fields).run();
     if (!result.meta.changes) throw new RequestError(409, conflict);
     return existing.id;
   }
@@ -82,8 +86,7 @@ export async function saveAddress(db: Database, session: Session, input: Address
     FROM users WHERE ${activeTradeSession}
       AND (SELECT count(*) FROM addresses WHERE user_id = users.id) < ?
       AND NOT EXISTS (
-        SELECT 1 FROM addresses WHERE user_id = users.id AND recipient = ? AND line1 = ? AND line2 = ?
-          AND city = ? AND county = ? AND postcode = ? AND phone = ?
+        SELECT 1 FROM addresses WHERE user_id = users.id AND ${sameDetails}
       )
   `).bind(id, ...fields, ...owner, addressLimit, ...fields).run();
   if (!result.meta.changes) {

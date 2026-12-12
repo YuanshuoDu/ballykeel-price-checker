@@ -10,6 +10,7 @@ export type AccountRow = {
   email: string;
   tier: Tier;
   status: AccountStatus;
+  version: number;
 };
 
 const statusLabels = { pending: 'Pending', active: 'Active', suspended: 'Suspended' };
@@ -150,6 +151,7 @@ function accountRow(account: AccountRow, csrf: string, filter: string): string {
     ${isDemoAccount(id) ? '<span class="muted">Shared demo</span>' : `
       <form method="post" class="row-actions" action="/staff/accounts/${h(id)}${h(filter)}">
         ${csrfField(csrf)}
+        <input type="hidden" name="version" value="${account.version}">
         ${status === 'pending'
           ? button('approve', 'Approve', 'primary') + button('reject', 'Reject', 'danger')
           : status === 'active' ? button('suspend', 'Suspend', 'danger') : button('restore', 'Restore', 'secondary')}
@@ -158,10 +160,15 @@ function accountRow(account: AccountRow, csrf: string, filter: string): string {
 }
 
 export function accountsView(user: SignedIn, data: {
-  accounts: AccountRow[]; status: string; query: string; notice?: string; error?: string;
+  accounts: AccountRow[]; status: string; query: string; currentPage: number; pages: number; notice?: string; error?: string;
 }): string {
-  const { accounts, status, query, notice, error } = data;
-  const filter = '?' + new URLSearchParams({ status, q: query });
+  const { accounts, status, query, currentPage, pages, notice, error } = data;
+  const filter = (number: number) => {
+    const params = new URLSearchParams({ status, q: query });
+    if (number > 1) params.set('page', String(number));
+    return '?' + params;
+  };
+  const currentFilter = filter(currentPage);
   return page('Trade accounts', `
     <div class="page-heading">
       <h1>Trade accounts</h1>
@@ -180,8 +187,13 @@ export function accountsView(user: SignedIn, data: {
         <button class="button button-primary" type="submit">Filter accounts</button>
         <a href="/staff/accounts">Clear</a>
       </form>
-      ${accounts.length ? `<ul class="portal-list">${accounts.map(row => accountRow(row, user.csrf, filter)).join('')}</ul>`
+      ${accounts.length ? `<ul class="portal-list">${accounts.map(row => accountRow(row, user.csrf, currentFilter)).join('')}</ul>`
         : '<p class="empty-state">No accounts match these filters.</p>'}
+      ${pages > 1 ? `<nav class="pagination" aria-label="Account pages">
+        ${currentPage > 1 ? `<a href="/staff/accounts${h(filter(currentPage - 1))}" rel="prev">Previous page</a>` : ''}
+        <span>Page ${currentPage} of ${pages}</span>
+        ${currentPage < pages ? `<a href="/staff/accounts${h(filter(currentPage + 1))}" rel="next">Next page</a>` : ''}
+      </nav>` : ''}
       <a class="back-link" href="/staff#customers-title">Manage active price levels →</a>
     </section>`, user);
 }

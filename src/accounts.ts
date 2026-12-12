@@ -76,6 +76,7 @@ const transitions = {
 
 export async function manageAccount(
   db: Database, session: Session, customerId: string, action: string,
+  expectedVersion?: string,
 ): Promise<void> {
   if (session.user.role !== "staff" || isDemoAccount(customerId)) {
     throw new AccountError(403, "This account cannot be changed here.");
@@ -86,12 +87,15 @@ export async function manageAccount(
   // deletes only a pending request, so the garage can apply again.
   const mutation = next ? "UPDATE users SET status = ?" : "DELETE FROM users";
   const result = await db.prepare(`
-    ${mutation} WHERE id = ? AND role = 'trade' AND status = ? AND EXISTS (
-      SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = ? AND s.expires_at > unixepoch()
-        AND u.id = ? AND u.status = 'active' AND u.role = 'staff'
-    )
-  `).bind(...(next ? [next] : []), customerId, previous, session.tokenHash, session.user.id).run();
+    ${mutation} WHERE id = ? AND role = 'trade' AND status = ?
+      AND (? IS NULL OR CAST(auth_version AS TEXT) = ?)
+      AND EXISTS (
+        SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = ? AND s.expires_at > unixepoch()
+          AND u.id = ? AND u.status = 'active' AND u.role = 'staff'
+      )
+  `).bind(...(next ? [next] : []), customerId, previous, expectedVersion ?? null, expectedVersion ?? null,
+    session.tokenHash, session.user.id).run();
   if (!result.meta.changes) {
     throw new AccountError(409, "This action is no longer available. Refresh the account list and try again.");
   }

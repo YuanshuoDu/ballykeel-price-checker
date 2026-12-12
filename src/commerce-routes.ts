@@ -1,13 +1,15 @@
 import { listAddresses } from './addresses.js';
 import type { Session } from './auth.js';
 import {
-  cartCount, changeCart, checkout, CommerceError, getCart, getOrder, isOrderStatus, listOrders, quoteCart, setCoupon, updateOrder,
+  cartCount, changeCart, checkout, CommerceError, getCart, getOrder, isOrderStatus, listOrders, quoteCart, setCoupon,
+  updateCartQuantities, updateOrder,
 } from './commerce.js';
 import { cartView, ordersView, orderView, reviewView } from './commerce-views.js';
 import type { Database } from './database.js';
 import { field, page, pageHeaders, redirect, RequestError } from './http.js';
 import { readFilters, searchLink } from './search.js';
 import { printOrderView } from './print-order.js';
+import { isTier } from './pricing.js';
 
 const statuses = { forbidden: 403, not_found: 404, invalid: 422, conflict: 409 };
 
@@ -25,6 +27,20 @@ function addResponse(data: object, status = 200) {
   });
 }
 
+function displayedPart(form: FormData) {
+  // Forms already open before this release have no comparison value.
+  if (!form.has('displayed')) return undefined;
+  const invalid = new CommerceError('invalid', 'Refresh the catalogue and check the part details.');
+  let value: unknown;
+  try { value = JSON.parse(field(form, 'displayed')); } catch { throw invalid; }
+  if (!value || typeof value !== 'object' || !('tier' in value) || !('description' in value) ||
+      !('priceCents' in value)) throw invalid;
+  const { tier, description, priceCents } = value;
+  if (typeof tier !== 'string' || !isTier(tier) || typeof description !== 'string' ||
+      typeof priceCents !== 'number' || !Number.isSafeInteger(priceCents) || priceCents < 0) throw invalid;
+  return { tier, description, priceCents };
+}
+
 export async function cartRoute(db: Database, session: Session, url: URL, form?: FormData, json = false) {
   const { user, csrf } = session;
   const header = { name: user.name, csrf, current: '/cart' };
@@ -40,6 +56,17 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
   if (!form && path === '/cart/review') return redirect('/cart');
   if (form) {
     try {
+      if (form.has('edits')) {
+        if (path !== '/cart/update' || form.getAll('edits').length !== 1 ||
+            ['partNumber', 'previous', 'quantity'].some(key => form.has(key))) {
+          throw new CommerceError('invalid', 'Submit one cart update at a time.');
+        }
+        let edits: unknown;
+        try { edits = JSON.parse(field(form, 'edits')); }
+        catch { throw new CommerceError('invalid', 'Check your quantities and try again.'); }
+        await updateCartQuantities(db, user.id, edits);
+        return backToCart('updated');
+      }
       if (path === '/cart/coupon' || path === '/cart/coupon/remove') {
         const remove = path === '/cart/coupon/remove';
         await setCoupon(db, user.id, remove ? null : field(form, 'coupon'));
@@ -61,7 +88,7 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
       if (path === '/cart/add') {
         // Continue to accept the original one-click add form from an open catalogue tab.
         const amount = form.has('quantity') ? quantity(form, 'quantity') : 1;
-        await changeCart(db, user.id, code, 'add', amount, previous);
+        await changeCart(db, user.id, code, 'add', amount, previous, displayedPart(form));
         if (json) {
           // Read the saved cart after the same stock-checked write as the HTML form.
           const cart = await getCart(db, user.id);
@@ -94,7 +121,7 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
   }
   const [cart, addresses] = await Promise.all([getCart(db, user.id), listAddresses(db, user.id)]);
   const notices: Record<string, string> = {
-    updated: 'Quantity updated.', removed: 'Part removed from your cart.',
+    updated: 'Cart quantities updated.', removed: 'Part removed from your cart.',
     applied: 'Coupon applied. Check the updated total.', cleared: 'Coupon removed.',
   };
   const code = url.searchParams.get('notice') ?? '';

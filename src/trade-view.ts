@@ -169,7 +169,7 @@ function quantityPicker(partNumber: string, remaining: number): string {
   </div>`;
 }
 
-function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage, index: number): string {
+function partRow(part: TradePart, { filters, csrf, tier, quantities, added }: TradePage, index: number): string {
   const quantity = quantities.get(part.partNumber) ?? 0;
   // Cart quantities limit further additions but do not reserve any stock.
   const remaining = Math.max(0, Math.min(part.stock, 99) - quantity);
@@ -195,6 +195,7 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
     <form method="post" action="/cart/add" class="buy-part">
       <input type="hidden" name="csrf" value="${h(csrf)}">
       <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
+      <input type="hidden" name="displayed" value="${h(JSON.stringify({ tier, description: part.description, priceCents: part.priceCents }))}">
       <input type="hidden" name="previous" value="${quantity}">
       <input type="hidden" name="filters" value="${h(searchLink(filters).split('?')[1] ?? '')}">
       ${quantityPicker(part.partNumber, remaining)}

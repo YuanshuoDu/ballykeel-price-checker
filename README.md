@@ -56,9 +56,12 @@ Use two separate browser profiles so the garage and staff have independent sessi
 ### Interaction and accessibility
 
 - **Add to cart** updates the part badge, remaining quantity limit and navigation count in place after the server confirms the save. Click the part's cart badge to open the cart. Different parts save in sequence. A second submission for the same part is blocked while its request is pending.
+- If the part description, trade level or displayed price changed while the page was open, refresh the catalogue and check the new details before adding the part.
 - If an update cannot be confirmed, check the cart or refresh the catalogue. The browser never retries a write automatically. The ordinary form submission and redirect still work without JavaScript.
 - The list and grid links keep the layout switch in place when possible and load current stock and photos from the server. A short-lived tab entry stores scroll coordinates and a navigation hint. It contains no customer details, cart contents or tokens.
 - Edit quantities to compare the **Unsaved preview** with the saved cart discounts. Review remains disabled until changes are saved or reverted. Mobile filters stay out of the keyboard tab order when collapsed.
+- With JavaScript enabled, choose **Update all** to save several quantity changes together. If any edited line has changed in another tab or exceeds the available stock, none of the edits are saved. Without JavaScript, edit and save one line at a time.
+- Editing an address from the cart returns you to the cart with the updated address selected. If your chosen address is no longer available, select another one before reviewing delivery.
 - The interface respects the device's reduced motion preference. Confirmation text, focus indicators, stock counts and validation messages are available without animation.
 
 ## Product photos and discounts
@@ -78,7 +81,7 @@ Use two separate browser profiles so the garage and staff have independent sessi
 
 6. In the staff order list or order details, choose **Print order** to preview a single order. Select **Print order** on the preview to open the browser print dialog and choose a printer or Save as PDF. The A4 layout includes the delivery or collection details, prices, discounts and recorded totals. It is a demo order summary, not a VAT invoice.
 
-The demo assumes domestic Irish sales of [motor vehicle parts](https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/P/parts-motor-vehicles.aspx) at the [standard VAT rate](https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx) of 23%. VAT is rounded once to the nearest cent on the net order total, with half cents rounded up. Editing a valid cart previews the new figures. Select **Update** to save each changed quantity. The server verifies all prices when you review and submit. Orders retain their original tax rate and amount. Older orders without VAT records show their original ex-VAT totals only.
+The demo assumes domestic Irish sales of [motor vehicle parts](https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/P/parts-motor-vehicles.aspx) at the [standard VAT rate](https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx) of 23%. VAT is rounded once to the nearest cent on the net order total, with half cents rounded up. Editing a valid cart previews the new figures. Select **Update** for one changed quantity or **Update all** for several. The server verifies all prices when you review and submit. Orders retain their original tax rate and amount. Older orders without VAT records show their original ex-VAT totals only.
 
 Under **Coupons**, staff can create percentage and fixed euro discounts, set a minimum spend, an optional inclusive expiry date in UTC and an overall redemption limit. Staff can pause and enable codes and check usage. Applying a code to a cart does not reserve a redemption.
 
@@ -87,7 +90,7 @@ Under **Coupons**, staff can create percentage and fixed euro discounts, set a m
 - In **Inventory**, select a stock summary to filter the catalogue. **Low stock** includes parts with 1 to 5 units. These also count as **In stock**. Search by part number or description. Use **Sort by** or the price and stock column headings to find the lowest or highest values.
 - Choose **Add part** and enter a unique part number, description, list price ex VAT, starting stock and reason. A saved part is searchable immediately. The same validation rules apply to individual entries and CSV rows.
 - To retire a part, choose **Delete**, check the part details, provide a reason and confirm deletion. This removes its photo, discount and cart entries and expires affected order reviews. Open orders block deletion. Order snapshots and inventory history are retained. For temporary unavailability, set stock to zero.
-- Select **Manage stock**. Use **Set quantity** for a physical count or **Adjust by** for a signed change, such as `+5` for a restock or `-1` for a damaged part. Enter a reason and save. Another change to the quantity will cause a stale update to be rejected.
+- Select **Manage stock**. Use **Set quantity** for a physical count or **Adjust by** for a signed change, such as `+5` for a restock or `-1` for a damaged part. Enter a reason and save. Check the latest details if the description, price or stock history changed. A subsequent cancellation can restore the same quantity while making the original adjustment stale.
 - **Stock history** shows the previous and new quantities, the change, time and source. Manual changes include the staff name and reason. Order changes link back to the order. The history starts when the inventory migration is installed.
 - Refresh the garage catalogue to see the new count under **Availability**. A cart does not reserve stock. Placing an order deducts the units, so a second garage cannot buy the same last unit. The portal rechecks stock even if a customer still has an older page open.
 

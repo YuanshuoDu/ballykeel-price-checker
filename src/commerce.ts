@@ -2,7 +2,7 @@ import { listAddresses, type Address } from './addresses.js';
 import { evaluateCoupon, listCoupons, normalizeCouponCode, type Coupon } from './coupons.js';
 import type { Database } from './database.js';
 import { ACTIVE_DISCOUNT_SQL } from './discounts.js';
-import { orderVat, salePriceCents, tradePriceCents, VAT_RATE_PERCENT, type Tier } from './pricing.js';
+import { discount, orderVat, salePriceCents, tradePriceCents, VAT_RATE_PERCENT, type Tier } from './pricing.js';
 
 export const ORDER_STATUSES = ['Submitted', 'Ready', 'Dispatched', 'Collected', 'Delivered', 'Cancelled'] as const;
 export type OrderStatus = typeof ORDER_STATUSES[number];
@@ -218,6 +218,37 @@ function validQuantity(quantity: number | undefined): quantity is number {
   return quantity !== undefined && Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_QUANTITY;
 }
 
+// Each edit carries [part number, saved quantity, requested quantity].
+// The materialized set checks every row before the first write.
+export async function updateCartQuantities(db: Database, userId: string, edits: unknown): Promise<void> {
+  const invalid = new CommerceError('invalid', 'Check the part numbers and quantities and try again.');
+  if (!Array.isArray(edits) || edits.length < 2 || edits.length > MAX_CART_LINES) throw invalid;
+  const codes = new Set<string>();
+  for (const edit of edits) {
+    if (!Array.isArray(edit) || edit.length !== 3) throw invalid;
+    const [code, previous, next] = edit;
+    if (typeof code !== 'string' || !/^[A-Z0-9][A-Z0-9_.\/-]{0,39}$/.test(code) ||
+        codes.has(code) || !validQuantity(previous) || !validQuantity(next)) throw invalid;
+    codes.add(code);
+  }
+  const result = await db.prepare(`
+    WITH eligible AS MATERIALIZED (
+      SELECT cart.user_id, cart.part_number, edit.value ->> '$[2]' AS requested
+      FROM json_each(?) AS edit
+      JOIN users AS actor ON actor.id = ? AND actor.role = 'trade' AND actor.status = 'active'
+      JOIN cart_items AS cart ON cart.user_id = actor.id AND cart.part_number = edit.value ->> '$[0]'
+      JOIN parts AS part ON part.part_number = cart.part_number
+      WHERE cart.quantity = edit.value ->> '$[1]' AND part.stock >= (edit.value ->> '$[2]')
+    )
+    UPDATE cart_items SET quantity = eligible.requested FROM eligible
+    WHERE cart_items.user_id = eligible.user_id AND cart_items.part_number = eligible.part_number
+      AND (SELECT count(*) FROM eligible) = ?
+  `).bind(JSON.stringify(edits), userId, edits.length).run();
+  if (result.meta.changes === edits.length) return;
+  await getCart(db, userId); // Recheck the account before reporting a conflict.
+  throw new CommerceError('conflict', 'Your cart or the available stock changed. No quantities were updated. Check your cart and try again.');
+}
+
 export async function changeCart(
   db: Database,
   userId: string,
@@ -225,6 +256,7 @@ export async function changeCart(
   action: CartAction,
   quantity?: number,
   expectedQuantity?: number,
+  displayed?: { tier: Tier; description: string; priceCents: number },
 ): Promise<void> {
   const code = partNumber.trim().toUpperCase();
   if (!/^[A-Z0-9][A-Z0-9_.\/-]{0,39}$/.test(code) ||
@@ -254,6 +286,8 @@ export async function changeCart(
 
   const amount = action === 'add' ? quantity ?? 1 : quantity;
   if (!validQuantity(amount)) throw new CommerceError('invalid', 'Enter a whole quantity from 1 to 99.');
+  // Check the displayed part inside the write. Prices always come from the database.
+  // Match the catalogue's two rounding steps (trade price, then active sale).
   const result = await db.prepare(`
     WITH input (user_id, part_number, action, quantity, expected) AS (VALUES (?, ?, ?, ?, ?)),
     desired AS (
@@ -262,8 +296,12 @@ export async function changeCart(
       FROM input
       JOIN users AS actor ON actor.id = input.user_id AND actor.role = 'trade' AND actor.status = 'active'
       JOIN parts AS part ON part.part_number = input.part_number
+      LEFT JOIN part_discounts AS promo ON promo.part_number = part.part_number AND ${ACTIVE_DISCOUNT_SQL}
       LEFT JOIN cart_items AS cart ON cart.user_id = actor.id AND cart.part_number = input.part_number
       WHERE (input.expected IS NULL OR COALESCE(cart.quantity, 0) = input.expected)
+        AND (? IS NULL OR (actor.tier = ? AND part.description = ?
+          AND CAST((CAST((part.list_price_cents * ? + 50) / 100 AS INTEGER)
+            * (100 - COALESCE(promo.percent, 0)) + 50) / 100 AS INTEGER) = ?))
         AND (input.action = 'add' OR cart.part_number IS NOT NULL)
         AND (cart.part_number IS NOT NULL OR (
           SELECT count(*) FROM cart_items WHERE user_id = actor.id
@@ -272,7 +310,10 @@ export async function changeCart(
     INSERT INTO cart_items (user_id, part_number, quantity)
     SELECT user_id, part_number, quantity FROM desired WHERE quantity <= min(?, stock)
     ON CONFLICT(user_id, part_number) DO UPDATE SET quantity = excluded.quantity
-  `).bind(userId, code, action, amount, expectedQuantity ?? null, MAX_CART_LINES, MAX_QUANTITY).run();
+  `).bind(userId, code, action, amount, expectedQuantity ?? null,
+    displayed?.tier ?? null, displayed?.tier ?? null, displayed?.description ?? null,
+    displayed ? 100 - discount[displayed.tier] : null, displayed?.priceCents ?? null,
+    MAX_CART_LINES, MAX_QUANTITY).run();
   if (result.meta.changes === 1) return;
 
   const cart = await getCart(db, userId);
@@ -285,6 +326,9 @@ export async function changeCart(
   }
   const desiredQuantity = amount + (action === 'add' ? item?.quantity ?? 0 : 0);
   if (desiredQuantity > MAX_QUANTITY) throw new CommerceError('invalid', 'The maximum per part is 99.');
+  if (displayed) {
+    throw new CommerceError('conflict', 'The part, price or stock changed. Check the latest details before adding it.');
+  }
   throw new CommerceError('conflict', 'That quantity is unavailable. Check the latest stock and try again.');
 }
 

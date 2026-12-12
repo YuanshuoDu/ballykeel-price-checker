@@ -4,6 +4,7 @@ import { partImage } from './part-art.js';
 import {
   inventoryUrl, LOW_STOCK_MAX, MAX_STOCK, STOCK_FILTERS,
   type InventoryChange, type InventoryFilters, type InventoryHistory, type InventoryPage, type InventoryPart,
+  type StockAdjustmentPart,
 } from './inventory.js';
 import { csrfField, feedback, page, type SignedIn } from './views.js';
 
@@ -154,7 +155,7 @@ function partsPanel(filters: InventoryFilters, results: InventoryPage) {
 }
 
 function adjustmentPanel(
-  user: SignedIn, filters: InventoryFilters, part: InventoryPart | null, fields: StockFields, statusMessage: string,
+  user: SignedIn, filters: InventoryFilters, part: StockAdjustmentPart | null, fields: StockFields, statusMessage: string,
 ) {
   if (!filters.part) return '';
   const close = h(inventoryUrl(filters, { part: '', historyPage: 1 }));
@@ -172,6 +173,7 @@ function adjustmentPanel(
           <strong data-testid="adjustment-stock">${part.stock}</strong>
           ${badge(part.stock)}
         </div>
+        <p class="muted">List price ${euros(part.listPriceCents)} ex VAT</p>
         <div class="inventory-part-links">
           <a href="#part-image">Manage photo</a>
           <a href="/staff/discounts?part=${encodeURIComponent(part.partNumber)}">Manage discount</a>
@@ -183,11 +185,12 @@ function adjustmentPanel(
   </section>`;
 }
 
-function adjustmentForm(user: SignedIn, filters: InventoryFilters, part: InventoryPart, fields: StockFields) {
+function adjustmentForm(user: SignedIn, filters: InventoryFilters, part: StockAdjustmentPart, fields: StockFields) {
   return `<form method="post" action="${PATH}" class="stack">
       ${csrfField(user.csrf)}
       <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
       <input type="hidden" name="expectedStock" value="${part.stock}">
+      <input type="hidden" name="expectedVersion" value="${h(part.version)}">
       <input type="hidden" name="q" value="${h(filters.q)}">
       <input type="hidden" name="stock" value="${filters.stock}">
       <input type="hidden" name="page" value="${filters.page}">
@@ -258,7 +261,7 @@ export function inventoryView(
   user: SignedIn,
   filters: InventoryFilters,
   results: InventoryPage,
-  part: InventoryPart | null,
+  part: StockAdjustmentPart | null,
   history: InventoryHistory,
   fields: StockFields,
   message: StockIssue = {},

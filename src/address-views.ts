@@ -10,8 +10,9 @@ export function addressText(address: Address): string {
   return fieldNames.map(key => address[key]).filter(Boolean).join(', ');
 }
 
-function card(address: Address, csrf: string, previousDefault: string): string {
+function card(address: Address, csrf: string, previousDefault: string, fromCart: boolean): string {
   const path = '/account/addresses/' + encodeURIComponent(address.id);
+  const suffix = fromCart ? '?return=cart' : '';
   const fields = `${csrfField(csrf)}<input type="hidden" name="version" value="${address.version}">`;
   const lines = [address.line1, address.line2, address.city, address.county, address.postcode];
   return `<li class="panel address-card">
@@ -24,14 +25,14 @@ function card(address: Address, csrf: string, previousDefault: string): string {
       <p class="muted"><span class="sr-only">Phone number </span>${h(address.phone)}</p>
     </div>
     <div class="address-actions">
-      <a class="button button-secondary" href="${path}/edit">Edit</a>
-      ${address.isDefault ? '' : `<form method="post" action="${path}/default">
+      <a class="button button-secondary" href="${path}/edit${suffix}">Edit</a>
+      ${address.isDefault ? '' : `<form method="post" action="${path}/default${suffix}">
         ${fields}<input type="hidden" name="previousDefault" value="${h(previousDefault)}">
         <button type="submit" class="button button-secondary">Set as default</button>
       </form>`}
       <details class="address-delete">
         <summary>Delete</summary>
-        <form method="post" action="${path}/delete">
+        <form method="post" action="${path}/delete${suffix}">
           ${fields}
           <p>Remove this address from your address book? Existing orders will keep their delivery details.</p>
           <button type="submit" class="button button-danger">Confirm delete</button>
@@ -61,7 +62,7 @@ export function addressBookView(
     ${message.error ? feedback(message.error, 'error') : ''}
     ${demoNote}
     ${addresses.length
-      ? `<ul class="address-list">${addresses.map(address => card(address, user.csrf, previous)).join('')}</ul>`
+      ? `<ul class="address-list">${addresses.map(address => card(address, user.csrf, previous, fromCart)).join('')}</ul>`
       : `<div class="empty-state"><h2>No saved addresses</h2>
           <p>The first address you save becomes your default for delivery in Ireland.</p></div>`}
   `, user);
