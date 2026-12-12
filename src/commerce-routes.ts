@@ -1,6 +1,7 @@
+import { listAddresses } from './addresses.js';
 import type { Session } from './auth.js';
 import {
-  cartCount, changeCart, checkout, CommerceError, getCart, getOrder, isOrderStatus, listOrders, quoteCart, updateOrder,
+  cartCount, changeCart, checkout, CommerceError, getCart, getOrder, isOrderStatus, listOrders, quoteCart, setCoupon, updateOrder,
 } from './commerce.js';
 import { cartView, ordersView, orderView, reviewView } from './commerce-views.js';
 import type { Database } from './database.js';
@@ -21,12 +22,27 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
   const { user, csrf } = session;
   const header = { name: user.name, csrf, current: '/cart' };
   const path = url.pathname;
+  const delivery = form ? field(form, 'fulfilment') === 'delivery' : url.searchParams.has('delivery');
+  const addressId = delivery ? (form ? field(form, 'addressId') : url.searchParams.get('delivery') ?? '') : undefined;
+  const backToCart = (notice: string) => {
+    const params = new URLSearchParams({ notice });
+    if (addressId !== undefined) params.set('delivery', addressId);
+    return redirect('/cart?' + params);
+  };
   let problem: CommerceError | undefined;
   if (!form && path === '/cart/review') return redirect('/cart');
   if (form) {
     try {
+      if (path === '/cart/coupon' || path === '/cart/coupon/remove') {
+        const remove = path === '/cart/coupon/remove';
+        await setCoupon(db, user.id, remove ? null : field(form, 'coupon'));
+        return backToCart(remove ? 'cleared' : 'applied');
+      }
       if (path === '/cart/review') {
-        const cart = await quoteCart(db, user.id);
+        if (!['', 'collection', 'delivery'].includes(field(form, 'fulfilment'))) {
+          throw new CommerceError('invalid', 'Choose collection or delivery.');
+        }
+        const cart = await quoteCart(db, user.id, addressId);
         return page(reviewView({ ...header, cartCount: cart.itemCount }, cart));
       }
       if (path === '/cart/checkout') {
@@ -45,21 +61,25 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
       }
       if (path === '/cart/remove') {
         await changeCart(db, user.id, code, 'remove', undefined, previous);
-        return redirect('/cart?notice=removed');
+        return backToCart('removed');
       }
       await changeCart(db, user.id, code, 'set', quantity(form, 'quantity'), previous);
-      return redirect('/cart?notice=updated');
+      return backToCart('updated');
     } catch (error) {
       if (!(error instanceof CommerceError)) throw error;
       if (error.code === 'forbidden') throw new RequestError(403, error.message);
       problem = error;
     }
   }
-  const cart = await getCart(db, user.id);
-  const code = url.searchParams.get('notice');
-  const notice = code === 'updated' ? 'Quantity updated.' : code === 'removed' ? 'Part removed from your cart.' : undefined;
+  const [cart, addresses] = await Promise.all([getCart(db, user.id), listAddresses(db, user.id)]);
+  const notices: Record<string, string> = {
+    updated: 'Quantity updated.', removed: 'Part removed from your cart.',
+    applied: 'Coupon applied. Check the updated total.', cleared: 'Coupon removed.',
+  };
+  const code = url.searchParams.get('notice') ?? '';
+  const notice = Object.hasOwn(notices, code) ? notices[code] : undefined;
   return page(cartView({ ...header, cartCount: cart.itemCount }, cart, {
-    error: problem?.message, notice: problem ? undefined : notice,
+    addresses, addressId, error: problem?.message, notice: problem ? undefined : notice,
   }), problem ? statuses[problem.code] : 200);
 }
 

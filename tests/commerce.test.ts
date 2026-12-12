@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { changeAddress, listAddresses, saveAddress } from '../src/addresses';
+import type { Session } from '../src/auth';
 import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalogue } from '../src/catalogue';
 import {
-  cartCount, changeCart, checkout, getCart, getOrder, listOrders, quoteCart, updateOrder,
+  cartCount, changeCart, checkout, getCart, getOrder, listOrders, quoteCart, setCoupon, updateOrder,
 } from '../src/commerce';
+import { createCoupon, listCoupons, setCouponActive } from '../src/coupons';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
 
@@ -21,7 +24,8 @@ describe('trade ordering', () => {
 
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
-    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce']) {
+    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
+      '0007_addresses', '0008_coupons', '0009_checkout', '0010_inventory']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
@@ -30,6 +34,25 @@ describe('trade ordering', () => {
 
   const stock = (part = pads) => sqlite.prepare('SELECT stock FROM parts WHERE part_number = ?').get(part)?.stock;
   const orderCount = () => sqlite.prepare('SELECT count(*) AS total FROM orders').get()?.total;
+  const movements = () => sqlite.prepare(`
+    SELECT part_number, old_stock, new_stock, delta, source, actor_id, reference FROM inventory_log
+    ORDER BY part_number, id
+  `).all();
+
+  async function deliveryAddress() {
+    const session: Session = {
+      user: { id: harbour, name: 'Harbour Motors', role: 'trade', tier: 'Bronze' },
+      tokenHash: 'harbour-session', csrf: 'sample-token',
+    };
+    sqlite.prepare('INSERT INTO sessions VALUES (?, ?, ?, unixepoch() + 600)')
+      .run(session.tokenHash, harbour, session.csrf);
+    await saveAddress(db, session, {
+      recipient: 'Casey Example', line1: '2 Example Yard', line2: '', city: 'Cork', county: 'Cork',
+      postcode: 'T12 AB34', phone: '021 555 0100',
+    });
+    const [address] = await listAddresses(db, harbour);
+    return { session, address };
+  }
 
   async function place(userId = harbour, part = pads, quantity = 1) {
     await changeCart(db, userId, part, 'add', quantity);
@@ -129,6 +152,11 @@ describe('trade ordering', () => {
     expect(orderCount()).toBe(1);
     expect(stock()).toBe(20);
     expect(stock(filter)).toBe(139);
+    expect(movements()).toEqual([
+      { part_number: pads, old_stock: 22, new_stock: 20, delta: -2, source: 'checkout', actor_id: harbour, reference: orderId },
+      { part_number: filter, old_stock: 140, new_stock: 139, delta: -1, source: 'checkout', actor_id: harbour, reference: orderId },
+    ]);
+    expect(sqlite.prepare('SELECT * FROM inventory_context').get()).toBeUndefined();
     expect(await cartCount(db, harbour)).toBe(0);
     expect(await cartCount(db, lee)).toBe(2);
     expect(await getOrder(db, lee, orderId)).toBeNull();
@@ -169,6 +197,8 @@ describe('trade ordering', () => {
       END;
     `);
     await expect(checkout(db, harbour, quote.quoteToken)).rejects.toThrow('Test stock write failed');
+    expect(movements()).toEqual([]);
+    expect(sqlite.prepare('SELECT * FROM inventory_context').get()).toBeUndefined();
     expect(orderCount()).toBe(0);
     expect(stock()).toBe(22);
     expect(await cartCount(db, harbour)).toBe(2);
@@ -188,7 +218,155 @@ describe('trade ordering', () => {
       .rejects.toMatchObject({ code: 'conflict' });
     expect(await getOrder(db, staff, orderId)).toMatchObject({ status: 'Cancelled' });
     expect(stock()).toBe(22);
+    expect(movements()).toEqual([
+      { part_number: pads, old_stock: 22, new_stock: 20, delta: -2, source: 'checkout', actor_id: harbour, reference: orderId },
+      { part_number: pads, old_stock: 20, new_stock: 22, delta: 2, source: 'cancellation', actor_id: staff, reference: orderId },
+    ]);
+    expect(sqlite.prepare('SELECT * FROM inventory_context').get()).toBeUndefined();
     expect(await getCatalogueStatus(db)).toMatchObject({ revision: 2, undoAvailable: false });
+  });
+
+  it.each([
+    { couponCode: 'SAVE10', couponDiscountCents: 468, totalCents: 4212 },
+    { couponCode: 'GARAGE5', couponDiscountCents: 500, totalCents: 4180 },
+  ])('applies $couponCode after Bronze pricing and restores one use on cancellation', async discount => {
+    await changeCart(db, harbour, pads, 'add');
+    await setCoupon(db, harbour, ' ' + discount.couponCode.toLowerCase() + ' ');
+    const totals = { tier: 'Bronze', listTotalCents: 5200, tradeSubtotalCents: 4680, ...discount };
+    expect(await getCart(db, harbour)).toMatchObject(totals);
+    const review = await quoteCart(db, harbour);
+    expect(review).toMatchObject(totals);
+    const id = await checkout(db, harbour, review.quoteToken);
+    expect(await getOrder(db, harbour, id)).toMatchObject(totals);
+    const coupon = async () => (await listCoupons(db, harbour)).find(c => c.code === discount.couponCode);
+    expect(await coupon()).toMatchObject({ used: 1, redeemed: true });
+
+    await changeCart(db, harbour, pads, 'add');
+    await expect(setCoupon(db, harbour, discount.couponCode)).rejects.toMatchObject({ code: 'invalid' });
+    expect(await checkout(db, harbour, review.quoteToken)).toBe(id);
+    expect(await getCart(db, harbour)).toMatchObject({ itemCount: 1, couponCode: null });
+    expect(stock()).toBe(21);
+    expect(movements()).toHaveLength(1);
+    await updateOrder(db, harbour, id, 'Submitted', 'Cancelled');
+    await expect(updateOrder(db, staff, id, 'Submitted', 'Cancelled')).rejects.toMatchObject({ code: 'conflict' });
+    expect(await checkout(db, harbour, review.quoteToken)).toBe(id);
+    expect(await coupon()).toMatchObject({ used: 0, redeemed: false });
+    expect(await getOrder(db, harbour, id)).toMatchObject({ ...totals, status: 'Cancelled' });
+    expect(orderCount()).toBe(1);
+    expect(stock()).toBe(22);
+    expect(movements()).toHaveLength(2);
+    await setCoupon(db, harbour, discount.couponCode);
+    expect(await quoteCart(db, harbour)).toMatchObject(totals);
+  });
+
+  it('keeps a valid coupon after an unknown code and retires a quote when the selection changes', async () => {
+    await changeCart(db, harbour, pads, 'add');
+    await setCoupon(db, harbour, 'SAVE10');
+    const review = await quoteCart(db, harbour);
+    await expect(setCoupon(db, harbour, 'UNKNOWN')).rejects.toMatchObject({ code: 'invalid' });
+    expect(await getCart(db, harbour)).toMatchObject({ couponCode: 'SAVE10', totalCents: 4212 });
+    await setCoupon(db, harbour, 'GARAGE5');
+    expect(await getCart(db, harbour)).toMatchObject({ couponCode: 'GARAGE5', totalCents: 4180 });
+    await expect(checkout(db, harbour, review.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    const next = await quoteCart(db, harbour);
+    await setCoupon(db, harbour, null);
+    await expect(checkout(db, harbour, next.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    expect(await getCart(db, harbour)).toMatchObject({ couponCode: null, couponDiscountCents: 0, totalCents: 4680 });
+    expect(orderCount()).toBe(0);
+    expect(movements()).toEqual([]);
+  });
+
+  it('rejects a reviewed coupon after pausing, even if staff enable it again', async () => {
+    await changeCart(db, harbour, pads, 'add');
+    await setCoupon(db, harbour, 'SAVE10');
+    const review = await quoteCart(db, harbour);
+    await setCouponActive(db, staff, 'SAVE10', 1, false);
+    expect(await getCart(db, harbour)).toMatchObject({ canCheckout: false, couponDiscountCents: 0 });
+    await expect(quoteCart(db, harbour)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(checkout(db, harbour, review.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    await setCouponActive(db, staff, 'SAVE10', 2, true);
+    await expect(checkout(db, harbour, review.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    expect(movements()).toEqual([]);
+    const next = await quoteCart(db, harbour);
+    const id = await checkout(db, harbour, next.quoteToken);
+    expect(await getOrder(db, staff, id)).toMatchObject({ couponCode: 'SAVE10', totalCents: 4212 });
+  });
+
+  it('awards the final coupon use only once even when the garages order different parts', async () => {
+    await createCoupon(db, staff, {
+      code: 'LAST', kind: 'fixed', amount: 100, minCents: 0, usageLimit: 1, expiresAt: null,
+    });
+    await changeCart(db, harbour, pads, 'add');
+    await changeCart(db, lee, battery, 'add', 2);
+    await setCoupon(db, harbour, 'LAST');
+    await setCoupon(db, lee, 'LAST');
+    const losing = await quoteCart(db, harbour);
+    const winning = await quoteCart(db, lee);
+    let winner = '';
+    const competing = beforeBatch(async () => { winner = await checkout(db, lee, winning.quoteToken); });
+    await expect(checkout(competing, harbour, losing.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    expect(await checkout(db, lee, winning.quoteToken)).toBe(winner);
+    expect(orderCount()).toBe(1);
+    expect(stock()).toBe(22);
+    expect(stock(battery)).toBe(4);
+    expect(await getCart(db, harbour)).toMatchObject({ itemCount: 1, canCheckout: false, couponDiscountCents: 0 });
+    expect(movements()).toMatchObject([{ part_number: battery, source: 'checkout', delta: -2, reference: winner }]);
+    await updateOrder(db, lee, winner, 'Submitted', 'Cancelled');
+    expect(stock(battery)).toBe(6);
+    const fresh = await quoteCart(db, harbour);
+    const id = await checkout(db, harbour, fresh.quoteToken);
+    expect(await getOrder(db, harbour, id)).toMatchObject({ couponCode: 'LAST', totalCents: 4580 });
+    expect((await listCoupons(db, lee)).find(c => c.code === 'LAST')).toMatchObject({ used: 1, redeemed: false });
+  });
+
+  it('requires an owned, current address at checkout and keeps the historical delivery snapshot', async () => {
+    const { session, address } = await deliveryAddress();
+    await changeCart(db, harbour, pads, 'add');
+    await changeCart(db, lee, battery, 'add');
+    await expect(quoteCart(db, lee, address.id)).rejects.toMatchObject({ code: 'invalid' });
+    const review = await quoteCart(db, harbour, address.id);
+    expect(review.address).toEqual(address);
+    const changed = beforeBatch(() => saveAddress(db, session, { ...address, line1: '3 Example Yard' }, address));
+    await expect(checkout(changed, harbour, review.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    expect(orderCount()).toBe(0);
+    expect(movements()).toEqual([]);
+
+    const [updated] = await listAddresses(db, harbour);
+    expect(updated).toMatchObject({ id: address.id, version: 2, line1: '3 Example Yard' });
+    const fresh = await quoteCart(db, harbour, updated.id);
+    const id = await checkout(db, harbour, fresh.quoteToken);
+    await changeAddress(db, session, updated, 'delete', '');
+    expect(await listAddresses(db, harbour)).toEqual([]);
+    expect(await getOrder(db, harbour, id)).toMatchObject({ fulfilment: 'Delivery', address: updated });
+    expect((await getOrder(db, staff, id))?.address).toEqual(updated);
+    expect(await getOrder(db, lee, id)).toBeNull();
+    await expect(updateOrder(db, lee, id, 'Submitted', 'Cancelled')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('separates delivery status filters from collection and blocks cancellation after dispatch', async () => {
+    const { address } = await deliveryAddress();
+    await changeCart(db, harbour, pads, 'add');
+    const review = await quoteCart(db, harbour, address.id);
+    const delivery = await checkout(db, harbour, review.quoteToken);
+    const collection = await place(lee, filter);
+    await expect(updateOrder(db, staff, delivery, 'Submitted', 'Ready')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(updateOrder(db, staff, collection, 'Submitted', 'Dispatched')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(updateOrder(db, harbour, delivery, 'Submitted', 'Dispatched')).rejects.toMatchObject({ code: 'forbidden' });
+    await updateOrder(db, staff, delivery, 'Submitted', 'Dispatched');
+    await updateOrder(db, staff, collection, 'Submitted', 'Ready');
+    expect((await listOrders(db, staff, { status: 'Ready' })).orders).toMatchObject([{ id: collection }]);
+    expect((await listOrders(db, staff, { status: 'Dispatched' })).orders).toMatchObject([
+      { id: delivery, status: 'Dispatched', fulfilment: 'Delivery' },
+    ]);
+    expect((await listOrders(db, lee, { status: 'Dispatched' })).orders).toEqual([]);
+    await expect(updateOrder(db, staff, delivery, 'Dispatched', 'Cancelled')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(updateOrder(db, staff, delivery, 'Ready', 'Cancelled')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(updateOrder(db, harbour, delivery, 'Submitted', 'Cancelled')).rejects.toMatchObject({ code: 'conflict' });
+    expect(stock()).toBe(21);
+    await updateOrder(db, staff, delivery, 'Dispatched', 'Delivered');
+    expect((await listOrders(db, harbour, { status: 'Delivered' })).orders).toMatchObject([{ id: delivery }]);
+    expect((await listOrders(db, staff, { status: 'Collected' })).orders).toEqual([]);
+    expect(await getOrder(db, harbour, delivery)).toMatchObject({ status: 'Delivered', fulfilment: 'Delivery' });
   });
 
   it('enforces pickup transitions, keeps snapshots, and restores stock to a removed part', async () => {

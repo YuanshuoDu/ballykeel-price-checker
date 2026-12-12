@@ -29,7 +29,7 @@ export type TradePart = {
   partNumber: string;
   description: string;
   priceCents: number;
-  inStock: boolean;
+  stock: number;
   category: Category;
   partType: string;
 };
@@ -147,7 +147,7 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
   const eligible: Part[] = [];
   let excluded = 0;
   for (const part of results) {
-    const { partNumber, description } = part;
+    const { partNumber, description, stock } = part;
     const { category, partType, make } = classify(description);
     const vehicle = make || 'Unspecified';
     // Browsing links show totals for the whole catalogue, independent of the current search.
@@ -160,13 +160,12 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
     if (error) continue;
     const rank = score(part);
     const priceCents = tradePriceCents(part.listPriceCents, tier);
-    const inStock = part.stock > 0;
-    if ((filters.inStockOnly && !inStock) || (filters.category && category !== filters.category) ||
+    if ((filters.inStockOnly && stock === 0) || (filters.category && category !== filters.category) ||
         (filters.partType && partType !== filters.partType) || (filters.make && vehicle !== filters.make) ||
         priceCents < lower || priceCents > upper) {
       if (Number.isFinite(rank)) excluded++;
     } else if (Number.isFinite(rank)) {
-      matches.push({ rank, item: { partNumber, description, inStock, priceCents, category, partType } });
+      matches.push({ rank, item: { partNumber, description, stock, priceCents, category, partType } });
     } else if (!suggest) {
       eligible.push(part);
     }
@@ -183,7 +182,7 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
     switch (filters.sort) {
       case 'price-asc': return a.item.priceCents - b.item.priceCents;
       case 'price-desc': return b.item.priceCents - a.item.priceCents;
-      case 'stock': return Number(b.item.inStock) - Number(a.item.inStock) || a.rank - b.rank;
+      case 'stock': return Number(b.item.stock > 0) - Number(a.item.stock > 0) || a.rank - b.rank;
       case 'code': return 0;
       default: return a.rank - b.rank;
     }

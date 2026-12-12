@@ -103,6 +103,7 @@ export function profileView(user: SignedIn, profile: {
           ${tier ? `<div><dt>Price level</dt><dd>${tier} · ${discount[tier]}% off</dd></div>` : ''}
           <div><dt>Active sessions</dt><dd>${sessions}</dd></div>
         </dl>
+        ${tier ? '<a class="button button-secondary" href="/account/addresses">Address book ' + icon('pin') + '</a>' : ''}
         ${demo ? '' : `<form action="/account/sessions" method="post">
           ${csrfField(user.csrf)}
           <button type="submit" class="button button-secondary"${sessions > 1 ? '' : ' disabled'}>Sign out other sessions</button>

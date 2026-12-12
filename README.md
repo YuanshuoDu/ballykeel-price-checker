@@ -1,6 +1,6 @@
 # Ballykeel Parts Portal
 
-A trade portal for a fictional motor factors in Munster. Garages search parts at their own prices and place collection orders. Staff review account requests, set trade price levels, manage stock and process orders.
+A trade portal for a fictional motor factors in Munster. Garages search parts, see available quantities and trade prices, apply coupons and choose collection or delivery. Staff approve accounts, set price levels, manage stock and coupons, and process orders.
 
 [Open the live demo](https://ballykeel-price-checker.vercel.app/) · [Demo accounts](#demo-accounts) · [Reply to Mary](docs/reply-to-mary.md) · [Project note](docs/project-note.md)
 
@@ -22,7 +22,7 @@ All four fictional accounts use the password `BallykeelDemo2026!`. Use them with
 
 | Account | Email | Access |
 | --- | --- | --- |
-| Ballykeel Staff | `staff@ballykeel.example` | Account approval, catalogue, pricing and collection orders |
+| Ballykeel Staff | `staff@ballykeel.example` | Account approval, catalogue, inventory, pricing, coupons and orders |
 | Harbour Motors | `harbour@demo.example` | Bronze · 10% off |
 | Lee Auto Repairs | `lee@demo.example` | Silver · 15% off |
 | Oak Bodyworks | `oak@demo.example` | Gold · 20% off |
@@ -47,12 +47,22 @@ Use two separate browser profiles so the garage and staff have independent sessi
 3. Sign in as the garage. Use **My account** to change the password, end other sessions or generate a one-time recovery code. Save the code privately when it appears. Choose **Forgot password?** on the sign-in page to use it. It expires after 90 days and is replaced when you generate another code. A password change, reset or suspension invalidates the code and ends all sessions.
 4. The four shared demo accounts keep their fixed passwords. They cannot be suspended or receive recovery codes. Use a new garage to test the full lifecycle.
 
-## Place and fulfil a collection order
+## Trade prices, coupons and fulfilment
 
-1. As Harbour Motors, choose **Add to cart** for `FLT-0310`. Open **Cart**, enter 2 and select **Update**. The initial Bronze total is **€17.92 ex VAT**. A cart belongs to the account, persists across sessions and accepts up to 100 different parts with 1 to 99 units per line, subject to availability.
-2. Choose **Review order** to check quantities and discounted prices. Only the latest review for this garage is valid, for up to 15 minutes. **Place order** checks the live cart, price level, descriptions, prices and stock again. A change requires another review. The portal takes no payment and has no delivery service.
-3. Staff open **Orders**, filter by **Submitted** and choose **View order**. Select **Mark ready** after picking the parts. Choose **Mark collected** at handover. The garage can follow the same status in **Orders**. Both lists show the prices at checkout, even after a later price change.
-4. To practise cancellation, place a second order. The garage can cancel a submitted order. Staff can also cancel a ready order. Cancellation returns the units to stock exactly once. Collected and cancelled orders are final.
+1. As Harbour Motors on a fresh catalogue, add `FLT-0310` to **Cart**, enter 2 and select **Update**. The list subtotal is €19.90. A Bronze garage pays €8.96 per filter after rounding, or **€17.92 ex VAT** for two. A saved cart holds up to 100 different parts with 1 to 99 available units per line.
+2. Compare the savings under **Coupons**. Choose **Use coupon** or enter `SAVE10`. The extra 10% saves €1.79, bringing the order to **€16.13**. Alternatively, `GARAGE5` takes €5 off a trade subtotal of €40 or more. The portal checks minimum spend after the trade discount. Only one coupon applies per order and a garage can redeem each code once.
+3. Keep **Collection** or choose **Delivery**. **Add address** returns to the cart with the new destination selected. Under **My account → Address book**, add, edit or remove up to 20 addresses and choose a default. Only use fictional details on the shared demo. Staff see the delivery address on the submitted order. Later address book changes leave the receipt intact.
+4. Choose **Review order**, check the savings and destination and then **Place order**. The latest review is valid for up to 15 minutes. Changes to items, stock, price level, prices, coupon eligibility or delivery address require another review. This demo charges no delivery fee, processes no payment and sends no goods.
+5. In **Orders**, staff open a submitted order. For collection, select **Mark ready** and then **Mark collected** at handover. For delivery, select **Mark dispatched** and then **Mark delivered**. Garages can cancel a submitted order. Staff can also cancel a ready collection. Cancellation restores stock and coupon eligibility exactly once, subject to the coupon's current terms.
+
+Under **Coupons**, staff can create percentage and fixed euro discounts, set a minimum spend, an optional inclusive expiry date in UTC and an overall redemption limit. Staff can pause and enable codes and check usage. Applying a code to a cart does not reserve a redemption.
+
+## Manage stock
+
+- In **Inventory**, staff can search by part number or description and filter by stock level. **Low stock** includes parts with 1 to 5 units. These also count as **In stock**.
+- Select **Manage stock**. Use **Set quantity** for a physical count or **Adjust by** for a signed change, such as `+5` for a restock or `-1` for a damaged part. Enter a reason and save. Another change to the quantity will cause a stale update to be rejected.
+- **Stock history** shows the previous and new quantities, the change, time and source. Manual changes include the staff name and reason. Order changes link back to the order. The history starts when the inventory migration is installed.
+- Refresh the garage catalogue to see the new count under **Availability**. A cart does not reserve stock. Placing an order deducts the units, so a second garage cannot buy the same last unit. The portal rechecks stock even if a customer still has an older page open.
 
 ## Find a part
 
@@ -80,8 +90,8 @@ Minimum and maximum prices include both endpoints and use the signed-in garage's
 - Valid rows can be imported even when some rows fail. An invalid structure or an upload over 128 KB or 500 data rows should be corrected and uploaded again.
 - Part numbers are case-insensitive. The last valid occurrence in a file wins. Parts missing from the file stay as they are.
 - The preview compares valid rows to the current catalogue. Crossed-out values are the live values. Choose **Hide unchanged parts** in a mixed file to review only the differences.
-- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. Another import, undo, order placement or order cancellation invalidates earlier previews.
-- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier. Placing or cancelling an order closes the import undo window to protect stock. A new CSV supplies absolute available quantities, so exclude stock already reserved for collection.
+- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. Another import, undo, stock adjustment, order placement or order cancellation invalidates earlier previews.
+- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier. Manual stock changes, orders and cancellations close the import undo window. A CSV supplies absolute available quantities, so exclude units already reserved.
 
 ## Architecture
 
@@ -92,7 +102,7 @@ flowchart LR
   Worker --> Staff["Catalogue import and tier changes"]
   Worker --> Trade["Search and pricing"]
   Worker --> Accounts["Account approval and recovery"]
-  Worker --> Orders["Carts, checkout and collection"]
+  Worker --> Orders["Carts, checkout and fulfilment"]
   Accounts --> DB[("SQLite")]
   Orders --> DB
   Auth --> DB
@@ -104,7 +114,9 @@ flowchart LR
 - [Search](src/search.ts) reads the small catalogue once per query, [matches](src/matching.ts) the text and applies the account's prices before sorting and pagination. A larger inventory would benefit from indexed search and structured vehicle data.
 - [Authentication](src/auth.ts) uses salted password hashes and an expiring session cookie backed by a database record. Signed-in writes check the origin and a CSRF token. Browser responses containing account data use `Cache-Control: private, no-store`.
 - [Accounts](src/accounts.ts) enforce approved access, login throttling and credential changes. Only the digest of a [recovery code](src/recovery.ts) is stored. The portal checks role and ownership on the server.
-- [Commerce](src/commerce.ts) reserves stock, stores the order and item prices, consumes the review and clears the cart in one database transaction. A retried submission of the same review returns the existing order. State changes use a conditional write so competing cancellations cannot both restore stock.
+- [Commerce](src/commerce.ts) verifies the latest quote, reserves stock, records the coupon redemption and order details, consumes the review and clears the cart in one database transaction. A retry of the same review returns the existing order. Competing cancellations cannot both restore stock.
+- [Inventory](src/inventory.ts) checks the expected count and active staff role in the write transaction. [Database triggers](migrations/0010_inventory.sql) record stock movements from imports, undo, manual adjustments and orders.
+- [Coupons](src/coupons.ts) apply to the rounded trade subtotal. [Addresses](src/addresses.ts) belong to individual garage accounts. A submitted delivery stores its own address snapshot.
 - [Catalogue](src/catalogue.ts) separates parsing from publishing. The import, previous-value snapshot and revision change run together in a transaction. Trade searches use the account associated with the session. [Pricing](src/pricing.ts) uses integer cents and rounds the discounted price to the nearest cent, with half cents rounded up.
 - The [database interface](src/database.ts) supports local Wrangler/D1 and the [hosted SQLite adapter](src/hosting/sqlite.ts). Both use the same schema, seed data, application routes and SQL.
 
@@ -118,7 +130,7 @@ npx playwright install --only-shell chromium
 npm run test:e2e
 ```
 
-Vitest checks pricing, CSV parsing, catalogue comparisons, search order, session replacement and competing writes to hosted snapshots. Playwright runs a local Worker with a fresh D1 database. It exercises account approvals and recovery, mobile search, cart persistence, checkout, pickup, cancellations, permissions, pagination, concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
+Vitest checks pricing, CSV parsing, search, sessions, inventory history, address isolation, coupon limits, migrations and competing writes. Playwright runs a local Worker with a fresh D1 database. It exercises account approvals and recovery, mobile search, stock changes, cart persistence, coupons, collection, delivery, cancellations, permissions, pagination, concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
 
 ## Hosted demo on Vercel
 

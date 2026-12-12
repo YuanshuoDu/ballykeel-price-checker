@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SEARCH_LIMIT } from '../src/catalogue';
 import { SqliteDatabase } from '../src/hosting/sqlite';
 import { findParts, readFilters, searchLink } from '../src/search';
+import { tradeContent } from '../src/trade-view';
 
 describe('trade catalogue search', () => {
   let sqlite: DatabaseSync;
@@ -34,7 +35,7 @@ describe('trade catalogue search', () => {
       expect(await search(query, false, 1)).toEqual({
         parts: [{
           partNumber: 'BRK-1042', description: 'Front brake pads Ford Focus', priceCents: 896,
-          inStock: true, category: 'Brakes', partType: 'Brake pads',
+          stock: 1, category: 'Brakes', partType: 'Brake pads',
         }],
         total: 1, page: 1, pages: 1,
         counts: {
@@ -189,8 +190,45 @@ describe('trade catalogue search', () => {
     expect(choices.parts[0]).toMatchObject({ partNumber: 'FLT-9', priceCents: 2400 });
     expect((await findParts(db, { ...filters, query: 'V' }, 'Gold', true)).parts).toEqual([]);
     const stocked = await findParts(db, { ...filters, sort: 'stock' }, 'Gold');
-    expect(stocked.parts.slice(0, 25).every(p => p.inStock)).toBe(true);
-    expect(stocked.parts[25].inStock).toBe(false);
+    expect(stocked.parts.slice(0, 25).every(p => p.stock > 0)).toBe(true);
+    expect(stocked.parts[25].stock).toBe(0);
+  });
+
+  it('shows exact stock once, with low quantities distinguished from sold-out parts', async () => {
+    const filters = readFilters(new URLSearchParams());
+    add('A', 'Bulb', 0);
+    for (const stock of [0, 1, 5, 6, 140, 1_000_000]) {
+      sqlite.prepare("UPDATE parts SET stock = ? WHERE part_number = 'A'").run(stock);
+      const results = await findParts(db, filters, 'Bronze');
+      expect(results.parts[0].stock).toBe(stock);
+      const html = tradeContent({
+        filters, results, tier: 'Bronze', name: 'Garage', csrf: 'token', added: '', quantities: new Map(), cartCount: 0,
+      });
+      const count = `<strong class="stock-count">${stock}</strong>`;
+      expect(html.match(/class="stock-count"/g)).toHaveLength(1);
+      expect(html).toContain(stock > 0 ? '>In stock</span>' : '>Out of stock</span>');
+      expect(html).toContain(stock > 0 && stock <= 5 ? `Only ${count} left` : `${count} units`);
+      expect(html.includes('stock-low')).toBe(stock > 0 && stock <= 5);
+    }
+  });
+
+  it('limits further additions by the smaller of stock and 99 without reserving cart units', async () => {
+    const filters = readFilters(new URLSearchParams());
+    add('A', 'Bulb', 0);
+    for (const [stock, quantity, disabled] of [
+      [0, 0, true], [3, 2, false], [3, 3, true], [3, 4, true], [140, 98, false], [140, 99, true],
+    ] as const) {
+      sqlite.prepare("UPDATE parts SET stock = ? WHERE part_number = 'A'").run(stock);
+      const results = await findParts(db, filters, 'Bronze');
+      const html = tradeContent({
+        filters, results, tier: 'Bronze', name: 'Garage', csrf: 'token', added: 'A',
+        quantities: new Map([['A', quantity]]), cartCount: quantity,
+      });
+      expect(html).toContain(`class="stock-count">${stock}</strong>`);
+      const addButton = html.split('action="/cart/add"')[1].split('</button>')[0];
+      expect(addButton).toContain('Add to cart');
+      expect(addButton.includes('disabled')).toBe(disabled);
+    }
   });
 
   it('offers only real, eligible word corrections and never silently replaces input', async () => {

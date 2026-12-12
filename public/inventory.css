@@ -1,0 +1,219 @@
+.inventory-page > .panel {
+  margin-block: 18px;
+}
+
+.inventory-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inventory-metrics a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px 15px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.inventory-metrics a:hover,
+.inventory-metrics a[aria-current] {
+  border-color: #9abda7;
+  background: #e6f0e9;
+}
+
+.inventory-metrics a > span {
+  font-size: .86rem;
+  font-weight: 640;
+}
+
+.inventory-metrics a > strong {
+  font-size: clamp(1.13rem, 3vw, 1.53rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-threshold {
+  margin-top: 7px;
+}
+
+.inventory-search {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(140px, .34fr) auto auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+.inventory-search .back-link {
+  align-self: center;
+  padding-top: 20px;
+}
+
+.inventory-page .inventory-parts > .inventory-row {
+  grid-template-columns: minmax(0, 1fr) minmax(100px, auto) minmax(62px, auto) auto;
+  gap: 8px 18px;
+}
+
+.inventory-row > .state {
+  justify-self: start;
+}
+
+.inventory-row[data-selected] .part-code {
+  color: var(--green-deep);
+}
+
+.inventory-part-name,
+.inventory-event-detail,
+.inventory-event-numbers {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inventory-quantity,
+.inventory-current {
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-quantity span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: .84rem;
+}
+
+.inventory-row .button {
+  justify-self: end;
+  padding-inline: 12px;
+}
+
+.inventory-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+}
+
+.inventory-adjustment,
+.inventory-page :is(#stock-history, #inventory-results) {
+  scroll-margin-top: 20px;
+}
+
+.inventory-adjustment-part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.inventory-current {
+  display: grid;
+  gap: 3px;
+}
+
+.inventory-current strong {
+  font-size: 1.35rem;
+}
+
+.inventory-adjustment .stack {
+  max-width: 560px;
+}
+
+.inventory-adjust-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px 12px;
+}
+
+.inventory-adjust-pair .help {
+  grid-column: 1 / -1;
+}
+
+.inventory-adjustment textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 10px;
+  border: 1px solid #aebfb7;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.inventory-page .inventory-history > .inventory-event {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, auto) minmax(140px, auto);
+  gap: 8px 16px;
+}
+
+.inventory-event time,
+.inventory-event-detail > span,
+.inventory-event-detail > a,
+.inventory-event-numbers > span {
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+@media (max-width: 680px) {
+  .inventory-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .inventory-search,
+  .inventory-page .inventory-parts > .inventory-row,
+  .inventory-page .inventory-history > .inventory-event {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .inventory-search .back-link {
+    padding-top: 0;
+  }
+
+  .inventory-row > .state,
+  .inventory-quantity {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .inventory-row > .state {
+    grid-row: 1;
+  }
+
+  .inventory-quantity {
+    grid-row: 2;
+  }
+
+  .inventory-row .button {
+    justify-self: start;
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .inventory-event time {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 415px) {
+  .inventory-search > .field {
+    grid-column: 1 / -1;
+  }
+
+  .inventory-search > .button {
+    justify-self: start;
+  }
+
+  .inventory-adjust-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

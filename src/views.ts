@@ -14,13 +14,14 @@ export function csrfField(csrf: string): string {
 function navigation({ current, cartCount }: SignedIn): string {
   const staff = cartCount === undefined;
   const active = current ?? (staff ? '/staff' : '/trade');
-  const link = (href: string, label: string, symbol: 'grid' | 'orders' | 'user' | 'cart') =>
+  const link = (href: string, label: string, symbol: 'grid' | 'orders' | 'user' | 'cart' | 'coupon' | 'box') =>
     `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>
       ${icon(symbol)}${label}${symbol === 'cart' ? ` <span class="cart-count">${cartCount}</span>` : ''}
     </a>`;
-  return `<nav class="portal-nav" aria-label="Main">
+  return `<nav class="portal-nav${staff ? ' staff-nav' : ''}" aria-label="Main">
     ${staff
-      ? link('/staff', 'Dashboard', 'grid') + link('/staff/accounts', 'Accounts', 'user') + link('/staff/orders', 'Orders', 'orders')
+      ? link('/staff', 'Dashboard', 'grid') + link('/staff/inventory', 'Inventory', 'box') + link('/staff/accounts', 'Accounts', 'user') +
+        link('/staff/orders', 'Orders', 'orders') + link('/staff/coupons', 'Coupons', 'coupon')
       : link('/trade', 'Catalogue', 'grid') + link('/cart', 'Cart', 'cart') + link('/orders', 'Orders', 'orders')}
     ${link('/account', 'My account', 'user')}
   </nav>`;
@@ -38,6 +39,10 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/portal.css">
+  <link rel="stylesheet" href="/checkout.css">
+  ${session?.current === '/staff/coupons' ? '<link rel="stylesheet" href="/coupons.css">' : ''}
+  ${session?.current === '/staff/inventory' ? '<link rel="stylesheet" href="/inventory.css">' : ''}
+  ${session?.current === '/account' ? '<link rel="stylesheet" href="/addresses.css">' : ''}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -79,7 +84,7 @@ export function loginView({
         <div class="intro-content">
           <p class="intro-label">Trade portal</p>
           <h1 id="login-intro-title">Trade price <span>checker</span></h1>
-          <p>Find parts, check trade prices and order for collection.</p>
+          <p>Find parts, check trade prices and order for collection or delivery.</p>
         </div>
       </section>
       <section class="panel login-panel" aria-labelledby="login-title">
@@ -123,6 +128,8 @@ export function staffView({
   catalogueRevision,
   pending = 0,
   submitted = 0,
+  low = 0,
+  empty = 0,
 }: SignedIn & {
   customers: readonly Customer[];
   partCount: number;
@@ -132,17 +139,21 @@ export function staffView({
   catalogueRevision?: number;
   pending?: number;
   submitted?: number;
+  low?: number;
+  empty?: number;
 }): string {
   return page('Staff dashboard', `
     <div class="page-heading">
       <h1>Staff dashboard</h1>
-      <p>Manage the catalogue, garage accounts and collection orders.</p>
+      <p>Manage the catalogue, inventory, garage accounts, coupons and orders.</p>
     </div>
     ${notice ? feedback(notice, 'success') : ''}
     ${error ? feedback(error, 'error') : ''}
     <div class="queue-grid">
       <a href="/staff/accounts?status=pending">${icon('user')} <span>Pending account requests</span> <strong>${pending}</strong> ${icon('arrow')}</a>
       <a href="/staff/orders?status=Submitted">${icon('orders')} <span>Orders to prepare</span> <strong>${submitted}</strong> ${icon('arrow')}</a>
+      <a href="/staff/inventory?stock=low">${icon('box')} <span>Low stock</span> <strong>${low}</strong> ${icon('arrow')}</a>
+      <a href="/staff/inventory?stock=empty">${icon('box')} <span>Out of stock</span> <strong>${empty}</strong> ${icon('arrow')}</a>
     </div>
     <div class="staff-grid">
       <section class="panel staff-panel" aria-labelledby="catalogue-title">
@@ -150,7 +161,7 @@ export function staffView({
           <h2 id="catalogue-title">Parts catalogue</h2>
           <span class="count">${h(partCount)} ${partCount === 1 ? 'part' : 'parts'} live</span>
         </div>
-        <p class="muted">Review prices and stock before publishing. Placing or cancelling an order ends the undo window.</p>
+        <p class="muted">Review prices and stock before publishing. Inventory adjustments, orders and cancellations end the undo window.</p>
         <form action="/staff/preview" method="post" enctype="multipart/form-data" class="stack">
           ${csrfField(csrf)}
           <div class="field">

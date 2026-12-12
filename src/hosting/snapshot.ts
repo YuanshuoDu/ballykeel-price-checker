@@ -15,16 +15,24 @@ async function migrate(sqlite: DatabaseSync, fresh: boolean) {
   // Snapshots from the original release contain the first two migrations
   // but predate the use of SQLite's user_version field.
   const version = Number(sqlite.prepare("PRAGMA user_version").get()?.user_version);
-  if (version >= 6) return;
-  const files = fresh ? ["0001_schema.sql", "0002_demo_data.sql"] : [];
-  if (version < 3) files.push("0003_search_examples.sql");
-  if (version < 4) files.push("0004_accounts.sql");
-  if (version < 5) files.push("0005_commerce.sql");
-  files.push("0006_recovery.sql");
-  for (const file of files) {
-    sqlite.exec(await readFile(join(process.cwd(), "migrations", file), "utf8"));
+  const files = [
+    "0001_schema.sql", "0002_demo_data.sql", "0003_search_examples.sql",
+    "0004_accounts.sql", "0005_commerce.sql", "0006_recovery.sql",
+    "0007_addresses.sql", "0008_coupons.sql", "0009_checkout.sql", "0010_inventory.sql",
+  ];
+  if (version >= files.length) return;
+  const pending = files.slice(fresh ? 0 : Math.max(version, 2));
+  const scripts = await Promise.all(pending.map(file => readFile(join(process.cwd(), "migrations", file), "utf8")));
+  // Commit the schema, seed data and version together. Avoid a disk sync per DDL statement.
+  sqlite.exec("BEGIN");
+  try {
+    for (const sql of scripts) sqlite.exec(sql);
+    sqlite.exec("PRAGMA user_version = " + files.length);
+    sqlite.exec("COMMIT");
+  } catch (error) {
+    sqlite.exec("ROLLBACK");
+    throw error;
   }
-  sqlite.exec("PRAGMA user_version = 6");
 }
 
 function changes(sqlite: DatabaseSync) {

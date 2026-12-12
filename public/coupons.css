@@ -1,0 +1,83 @@
+.coupon-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(295px, .7fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.coupon-create {
+  gap: 18px;
+}
+
+.coupon-create input[name="code"] {
+  text-transform: uppercase;
+}
+
+.coupon-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 7px 12px;
+}
+
+.coupon-form-pair > .help {
+  grid-column: 1 / -1;
+}
+
+.coupon-admin .coupon-rules > .coupon-rule-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto;
+  gap: 10px 16px;
+}
+
+.coupon-rule-main,
+.coupon-rule-usage {
+  display: grid;
+  gap: 4px;
+  font-size: .88rem;
+  min-width: 0;
+}
+
+.coupon-rule-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.coupon-rule-heading .part-code {
+  overflow-wrap: anywhere;
+}
+
+.coupon-rule-row .button {
+  padding-inline: 12px;
+}
+
+.coupon-rule-usage strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .coupon-admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+}
+
+@media (max-width: 520px) {
+  .coupon-admin .coupon-rules > .coupon-rule-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .coupon-rule-usage {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 380px) {
+  .coupon-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

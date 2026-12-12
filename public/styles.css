@@ -460,12 +460,19 @@ mark { color: inherit; background: #e1f6b8; border-radius: 2px; }
   font-weight: 650;
   overflow-wrap: anywhere;
 }
+.part-stock {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
 .stock {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   border-radius: 999px;
-  padding: 4px 9px;
+  padding: 4px 8px;
+  white-space: nowrap;
   font-size: .79rem;
   font-weight: 650;
 }
@@ -478,7 +485,12 @@ mark { color: inherit; background: #e1f6b8; border-radius: 2px; }
   background: currentColor;
 }
 .stock-available { color: var(--green-deep); background: #e5f2e8; }
-.stock-empty { color: #744421; background: #f6ecdf; }
+.stock-low { color: #764404; background: #fff0cf; }
+.stock-empty { color: #873722; background: #faeae5; }
+.stock-quantity { padding-left: 8px; color: var(--muted); font-size: .81rem; line-height: 1.35; }
+.stock-count { color: var(--ink); font-weight: 720; }
+.stock-low + .stock-quantity { color: #764404; font-weight: 600; }
+.stock-low + .stock-quantity .stock-count { color: inherit; }
 .part-price { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .part-price strong { display: block; font-size: 1.25rem; letter-spacing: -.025em; }
 .part-price span { display: block; color: var(--muted); font-size: .75rem; }

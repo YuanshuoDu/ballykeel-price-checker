@@ -1,5 +1,9 @@
 import { accountDirectory, profile, recover, registration } from "./account-routes.js";
-import { cartCount, getCart } from "./commerce.js";
+import { addressRoute } from "./address-routes.js";
+import { couponAdmin } from "./coupon-admin.js";
+import { inventoryRoute } from "./inventory-routes.js";
+import { LOW_STOCK_MAX } from "./inventory.js";
+import { cartCount, cartQuantities } from "./commerce.js";
 import { cartRoute, ordersRoute } from "./commerce-routes.js";
 import { field, page, pageHeaders, readForm, redirect, RequestError, requireOrigin } from "./http.js";
 import { authenticate, countLoginAttempt, endSession, equalToken, readSession, startSession } from "./auth.js";
@@ -77,8 +81,10 @@ async function staffDashboard(
     getCatalogueStatus(db),
     db.prepare(`
       SELECT (SELECT count(*) FROM users WHERE status = 'pending') AS pending,
-        (SELECT count(*) FROM orders WHERE status = 'Submitted') AS submitted
-    `).first<{ pending: number; submitted: number }>(),
+        (SELECT count(*) FROM orders WHERE status = 'Submitted') AS submitted,
+        (SELECT count(*) FROM parts WHERE stock BETWEEN 1 AND ${LOW_STOCK_MAX}) AS low,
+        (SELECT count(*) FROM parts WHERE stock = 0) AS empty
+    `).first<{ pending: number; submitted: number; low: number; empty: number }>(),
   ]);
   return page(staffView({
     name: session.user.name,
@@ -86,6 +92,8 @@ async function staffDashboard(
     customers: customers.results,
     pending: queue?.pending,
     submitted: queue?.submitted,
+    low: queue?.low,
+    empty: queue?.empty,
     partCount: status.partCount,
     catalogueRevision: status.revision,
     canUndo: status.undoAvailable,
@@ -194,14 +202,18 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   const orderId = /^\/(?:staff\/)?orders\/([a-f0-9-]{36})(?:\/status)?$/.exec(pathname)?.[1];
   const orders = post ? orderId && pathname.endsWith("/status")
     : pathname === "/orders" || pathname === "/staff/orders" || (orderId && !pathname.endsWith("/status"));
-  const cart = post ? ["/cart/add", "/cart/update", "/cart/remove", "/cart/review", "/cart/checkout"].includes(pathname)
+  const addresses = pathname === "/account/addresses" || pathname.startsWith("/account/addresses/");
+  const coupons = pathname === "/staff/coupons";
+  const inventory = pathname === "/staff/inventory";
+  const cart = post ? ["/cart/add", "/cart/update", "/cart/remove", "/cart/review", "/cart/checkout",
+    "/cart/coupon", "/cart/coupon/remove"].includes(pathname)
     : pathname === "/cart" || pathname === "/cart/review";
   const account = post ? ["/account/password", "/account/sessions", "/account/recovery"].includes(pathname) : pathname === "/account";
   const directory = post ? !!accountId : pathname === "/staff/accounts";
   const catalogue = post ? !!tierId || ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname)
     : pathname === "/staff" || pathname === "/staff/sample.csv" || pathname === "/trade";
   const logout = post && pathname === "/logout";
-  if (!cart && !account && !directory && !orders && !catalogue && !logout) {
+  if (!cart && !account && !addresses && !coupons && !inventory && !directory && !orders && !catalogue && !logout) {
     throw new RequestError(404, "This page could not be found.");
   }
   if (!session) return redirect("/");
@@ -219,6 +231,9 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     if (logout) return redirect("/", await endSession(db, request, session));
   }
 
+  if (addresses) return addressRoute(db, session, url, form);
+  if (coupons) return couponAdmin(db, session, url, form);
+  if (inventory) return inventoryRoute(db, session, url, form);
   if (directory) return accountDirectory(db, session, url, accountId, form);
   if (account) {
     return profile(db, request, session, {
@@ -257,11 +272,11 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     const choices = results.parts.map(({ partNumber, description }) => ({ partNumber, description }));
     return Response.json(choices, { headers: { ...pageHeaders, "Content-Type": "application/json; charset=utf-8" } });
   }
-  const cartData = await getCart(db, session.user.id);
+  const cartData = await cartQuantities(db, session.user.id);
   const response = page(tradeView({
     name: session.user.name, tier: session.user.tier, csrf: session.csrf, filters, results,
     cartCount: cartData.itemCount,
-    quantities: new Map(cartData.items.map(item => [item.partNumber, item.quantity])),
+    quantities: cartData.quantities,
     added: searchParams.get("added") ?? "",
   }), results.error ? 400 : 200);
   response.headers.set("Content-Security-Policy", pageHeaders["Content-Security-Policy"] + "; connect-src 'self'");

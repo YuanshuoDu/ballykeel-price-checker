@@ -1,7 +1,9 @@
+import { listAddresses, type Address } from './addresses.js';
+import { evaluateCoupon, listCoupons, normalizeCouponCode, type Coupon } from './coupons.js';
 import type { Database } from './database.js';
 import { tradePriceCents, type Tier } from './pricing.js';
 
-export const ORDER_STATUSES = ['Submitted', 'Ready', 'Collected', 'Cancelled'] as const;
+export const ORDER_STATUSES = ['Submitted', 'Ready', 'Dispatched', 'Collected', 'Delivered', 'Cancelled'] as const;
 export type OrderStatus = typeof ORDER_STATUSES[number];
 type CommerceErrorCode = 'forbidden' | 'not_found' | 'invalid' | 'conflict';
 
@@ -25,18 +27,34 @@ export type CartItem = {
   available: boolean;
 };
 
-export type Cart = {
-  items: CartItem[];
-  itemCount: number;
+export type PriceBreakdown = {
+  listTotalCents: number;
+  tradeSubtotalCents: number;
+  couponCode: string | null;
+  couponDiscountCents: number;
   totalCents: number;
+  itemCount: number;
   tier: Tier;
+};
+
+export type Cart = PriceBreakdown & {
+  items: CartItem[];
   canCheckout: boolean;
+  coupons: Coupon[];
+  couponIssue?: string;
+};
+
+export type Review = Cart & {
+  quoteToken: string;
+  expiresAt: number;
+  address: Address | null;
 };
 
 export type OrderSummary = {
   id: string;
   customerName: string;
   customerEmail: string;
+  fulfilment: 'Delivery' | 'Collection';
   tier: Tier;
   status: OrderStatus;
   totalCents: number;
@@ -52,13 +70,13 @@ type OrderItem = {
   unitPriceCents: number;
   lineTotalCents: number;
 };
-export type Order = OrderSummary & { items: OrderItem[] };
+export type Order = OrderSummary & PriceBreakdown & { items: OrderItem[]; address: Address | null };
 
 type CartAction = 'add' | 'set' | 'remove';
 type RawLine = Pick<CartItem, 'partNumber' | 'description' | 'quantity' | 'stock'> & {
   listPriceCents: number | null;
 };
-type CartSnapshot = { tier: Tier; lines: RawLine[] };
+type CartSnapshot = { tier: Tier; lines: RawLine[]; couponCode: string | null };
 
 const MAX_CART_LINES = 100;
 const MAX_QUANTITY = 99;
@@ -74,24 +92,25 @@ export function isOrderStatus(value: string): value is OrderStatus {
 
 async function readCartSnapshot(db: Database, userId: string): Promise<CartSnapshot> {
   const { results } = await db.prepare(`
-    SELECT customer.tier, cart.part_number AS partNumber, cart.quantity,
+    SELECT customer.tier, selected.code AS couponCode, cart.part_number AS partNumber, cart.quantity,
       part.description, part.list_price_cents AS listPriceCents, part.stock
     FROM users AS customer
+    LEFT JOIN cart_coupons AS selected ON selected.user_id = customer.id
     LEFT JOIN cart_items AS cart ON cart.user_id = customer.id
     LEFT JOIN parts AS part ON part.part_number = cart.part_number
     WHERE customer.id = ? AND customer.role = 'trade' AND customer.status = 'active'
     ORDER BY cart.part_number
-  `).bind(userId).all<{ tier: Tier } & (RawLine | { partNumber: null })>();
+  `).bind(userId).all<{ tier: Tier; couponCode: string | null } & (RawLine | { partNumber: null })>();
   if (!results.length) throw new CommerceError('forbidden', TRADE_SESSION_REQUIRED);
   const lines = results.flatMap(row => {
     if (row.partNumber === null) return [];
-    const { tier: _, ...line } = row;
+    const { tier: _, couponCode: _code, ...line } = row;
     return [line];
   });
-  return { tier: results[0].tier, lines };
+  return { tier: results[0].tier, couponCode: results[0].couponCode, lines };
 }
 
-function priceCart({ tier, lines }: CartSnapshot): Cart {
+function priceCart({ tier, lines, couponCode }: CartSnapshot, coupons: Coupon[]): Cart {
   const items = lines.map(({ listPriceCents, ...line }): CartItem => {
     const unitPriceCents = listPriceCents === null ? null : tradePriceCents(listPriceCents, tier);
     return {
@@ -101,16 +120,68 @@ function priceCart({ tier, lines }: CartSnapshot): Cart {
       available: line.stock !== null && line.stock >= line.quantity && unitPriceCents !== null,
     };
   });
+  const listTotalCents = lines.reduce((sum, line) => sum + (line.listPriceCents ?? 0) * line.quantity, 0);
+  const tradeSubtotalCents = items.reduce((sum, item) => sum + (item.lineTotalCents ?? 0), 0);
+  const selected = coupons.find(coupon => coupon.code === couponCode);
+  const savings = selected ? evaluateCoupon(selected, tradeSubtotalCents) : {
+    discountCents: 0, reason: couponCode ? 'This coupon is no longer available.' : undefined,
+  };
   return {
-    items, tier,
+    items, tier, coupons, couponCode, listTotalCents, tradeSubtotalCents,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
-    totalCents: items.reduce((sum, item) => sum + (item.lineTotalCents ?? 0), 0),
-    canCheckout: items.length > 0 && items.every(item => item.available),
+    couponDiscountCents: savings.discountCents,
+    couponIssue: savings.reason,
+    totalCents: tradeSubtotalCents - savings.discountCents,
+    canCheckout: items.length > 0 && items.every(item => item.available) && !savings.reason,
   };
 }
 
 export async function getCart(db: Database, userId: string): Promise<Cart> {
-  return priceCart(await readCartSnapshot(db, userId));
+  const snapshot = await readCartSnapshot(db, userId);
+  return priceCart(snapshot, await listCoupons(db, userId));
+}
+
+export async function cartQuantities(db: Database, userId: string) {
+  const { results } = await db.prepare(`
+    SELECT part_number AS partNumber, quantity FROM cart_items
+    JOIN users ON users.id = user_id
+    WHERE users.id = ? AND users.role = 'trade' AND users.status = 'active'
+  `).bind(userId).all<{ partNumber: string; quantity: number }>();
+  return {
+    itemCount: results.reduce((total, item) => total + item.quantity, 0),
+    quantities: new Map(results.map(item => [item.partNumber, item.quantity])),
+  };
+}
+
+export async function setCoupon(db: Database, userId: string, value: string | null) {
+  if (value === null) {
+    await db.prepare(`
+      DELETE FROM cart_coupons WHERE user_id = ? AND EXISTS (
+        SELECT 1 FROM users WHERE id = cart_coupons.user_id AND role = 'trade' AND status = 'active'
+      )
+    `).bind(userId).run();
+    return;
+  }
+  const cart = await getCart(db, userId);
+  if (!cart.items.length || cart.items.some(item => !item.available)) {
+    throw new CommerceError('invalid', 'Check the parts and quantities before using a coupon.');
+  }
+  const code = normalizeCouponCode(value);
+  const coupon = cart.coupons.find(c => c.code === code);
+  if (!coupon) throw new CommerceError('invalid', 'Check the coupon code and try again.');
+  const result = evaluateCoupon(coupon, cart.tradeSubtotalCents);
+  if (result.reason) throw new CommerceError('invalid', result.reason);
+
+  // The selection is not a reservation. The quote and final order recheck eligibility.
+  const saved = await db.prepare(`
+    INSERT INTO cart_coupons (user_id, code)
+    SELECT actor.id, c.code FROM users actor JOIN coupons c ON c.code = ? AND c.version = ?
+    WHERE actor.id = ? AND actor.status = 'active' AND actor.role = 'trade' AND actor.tier = ?
+      AND c.active = 1 AND (c.expires_at IS NULL OR c.expires_at > unixepoch())
+      AND EXISTS (SELECT 1 FROM cart_items WHERE user_id = actor.id)
+    ON CONFLICT(user_id) DO UPDATE SET code = excluded.code
+  `).bind(coupon.code, coupon.version, userId, cart.tier).run();
+  if (!saved.meta.changes) throw new CommerceError('conflict', 'The cart or coupon changed. Check your cart again.');
 }
 
 export async function cartCount(db: Database, userId: string): Promise<number> {
@@ -199,7 +270,24 @@ export async function changeCart(
 // Both review and checkout compare the full quote inside their write
 // statement. A concurrent change can never slip between the check and claim.
 const QUOTE_MATCHES_CART = `
-  (SELECT count(*) FROM cart_items WHERE user_id = quote.user_id) = json_array_length(quote.items_json)
+  quote.coupon_code IS (SELECT code FROM cart_coupons WHERE user_id = quote.user_id)
+  AND (quote.coupon_code IS NULL OR EXISTS (
+    SELECT 1 FROM coupons c
+    WHERE c.code = quote.coupon_code AND c.version = quote.coupon_version AND c.active = 1
+      AND c.min_cents <= quote.total_cents + quote.coupon_discount_cents
+      AND (c.expires_at IS NULL OR c.expires_at > unixepoch())
+      AND NOT EXISTS (
+        SELECT 1 FROM orders WHERE coupon_code = c.code AND customer_id = quote.user_id AND status <> 'Cancelled'
+      )
+      AND (c.usage_limit IS NULL OR c.usage_limit > (
+        SELECT count(*) FROM orders WHERE coupon_code = c.code AND status <> 'Cancelled'
+      ))
+  ))
+  AND (quote.address_json IS NULL OR EXISTS (
+    SELECT 1 FROM addresses a WHERE a.id = (quote.address_json ->> '$.id')
+      AND a.user_id = quote.user_id AND a.version = (quote.address_json ->> '$.version')
+  ))
+  AND (SELECT count(*) FROM cart_items WHERE user_id = quote.user_id) = json_array_length(quote.items_json)
   AND NOT EXISTS (
     SELECT 1 FROM json_each(quote.items_json) AS item
     LEFT JOIN cart_items AS cart ON cart.user_id = quote.user_id AND cart.part_number = item.value ->> '$.partNumber'
@@ -215,33 +303,43 @@ const QUOTE_MATCHES_CART = `
 export async function quoteCart(
   db: Database,
   userId: string,
-): Promise<Cart & { quoteToken: string; expiresAt: number }> {
+  addressId?: string,
+): Promise<Review> {
   const snapshot = await readCartSnapshot(db, userId);
-  const cart = priceCart(snapshot);
+  const cart = priceCart(snapshot, await listCoupons(db, userId));
   if (!cart.canCheckout) {
-    throw new CommerceError('conflict', 'Add available parts and check all quantities before reviewing your order.');
+    throw new CommerceError('conflict', cart.couponIssue ?? 'Add available parts and check all quantities before reviewing your order.');
+  }
+  const coupon = cart.coupons.find(c => c.code === cart.couponCode);
+  const address = addressId === undefined ? null : (await listAddresses(db, userId)).find(a => a.id === addressId);
+  if (address === undefined) {
+    throw new CommerceError('invalid', 'Choose a saved delivery address for your garage or select collection.');
   }
   const quoteToken = crypto.randomUUID();
   const items = snapshot.lines.map((line, index) => ({ ...line, unitPriceCents: cart.items[index].unitPriceCents }));
   const inserted = await db.prepare(`
-    WITH quote (user_id, token, tier, items_json, total_cents, item_count) AS (
-      VALUES (?, ?, ?, ?, ?, ?)
+    WITH quote (user_id, token, tier, items_json, total_cents, item_count,
+                coupon_code, coupon_version, coupon_discount_cents, address_json) AS (
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )
-    INSERT INTO cart_quotes (user_id, token, tier, items_json, total_cents, item_count, expires_at)
-    SELECT quote.user_id, quote.token, quote.tier, quote.items_json, quote.total_cents,
-      quote.item_count, unixepoch() + ?
+    INSERT INTO cart_quotes (user_id, token, tier, items_json, total_cents, item_count,
+                             coupon_code, coupon_version, coupon_discount_cents, address_json, expires_at)
+    SELECT quote.*, unixepoch() + ?
     FROM quote
     JOIN users AS actor ON actor.id = quote.user_id AND actor.role = 'trade'
       AND actor.status = 'active' AND actor.tier = quote.tier
     WHERE ${QUOTE_MATCHES_CART}
     ON CONFLICT(user_id) DO UPDATE SET token = excluded.token, tier = excluded.tier,
       items_json = excluded.items_json, total_cents = excluded.total_cents,
-      item_count = excluded.item_count, expires_at = excluded.expires_at
+      item_count = excluded.item_count, expires_at = excluded.expires_at,
+      coupon_code = excluded.coupon_code, coupon_version = excluded.coupon_version,
+      coupon_discount_cents = excluded.coupon_discount_cents, address_json = excluded.address_json
     RETURNING expires_at AS expiresAt
-  `).bind(userId, quoteToken, cart.tier, JSON.stringify(items), cart.totalCents, cart.itemCount, QUOTE_TTL_SECONDS)
+  `).bind(userId, quoteToken, cart.tier, JSON.stringify(items), cart.totalCents, cart.itemCount,
+    cart.couponCode, coupon?.version ?? null, cart.couponDiscountCents, address ? JSON.stringify(address) : null, QUOTE_TTL_SECONDS)
     .first<{ expiresAt: number }>();
   if (!inserted) throw new CommerceError('conflict', REVIEW_AGAIN);
-  return { ...cart, quoteToken, expiresAt: inserted.expiresAt };
+  return { ...cart, address, quoteToken, expiresAt: inserted.expiresAt };
 }
 
 function invalidateImportUndo(db: Database, orderId: string, nonce?: string) {
@@ -257,6 +355,20 @@ function invalidateImportUndo(db: Database, orderId: string, nonce?: string) {
   ];
 }
 
+// A batch is atomic. Only the successful order transition may label a stock change.
+function stockContext(db: Database, actorId: string, orderId: string, nonce?: string) {
+  return db.prepare(`
+    INSERT INTO inventory_context (id, source, actor_id, actor_name, reference)
+    SELECT 1, ?, actor.id, CASE WHEN actor.role = 'staff' THEN actor.name END, placed.id
+    FROM orders AS placed JOIN users AS actor ON actor.id = ?
+    WHERE placed.id = ? AND placed.mutation_nonce IS ?
+  `).bind(nonce ? 'cancellation' : 'checkout', actorId, orderId, nonce ?? null);
+}
+
+function clearStockContext(db: Database, orderId: string) {
+  return db.prepare('DELETE FROM inventory_context WHERE id = 1 AND reference = ?').bind(orderId);
+}
+
 export async function checkout(db: Database, userId: string, quoteToken: string): Promise<string> {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(quoteToken)) {
     throw new CommerceError('conflict', REVIEW_AGAIN);
@@ -265,9 +377,9 @@ export async function checkout(db: Database, userId: string, quoteToken: string)
   const [claim] = await db.batch([
     db.prepare(`
       INSERT INTO orders (id, customer_id, customer_name, customer_email, tier, status,
-        total_cents, item_count, quote_token, created_at, updated_at)
+        total_cents, item_count, quote_token, created_at, updated_at, coupon_code, coupon_discount_cents, address_json)
       SELECT ?, actor.id, actor.name, actor.email, quote.tier, 'Submitted', quote.total_cents,
-        quote.item_count, quote.token, unixepoch(), unixepoch()
+        quote.item_count, quote.token, unixepoch(), unixepoch(), quote.coupon_code, quote.coupon_discount_cents, quote.address_json
       FROM cart_quotes AS quote
       JOIN users AS actor ON actor.id = quote.user_id AND actor.role = 'trade'
         AND actor.status = 'active' AND actor.tier = quote.tier
@@ -283,10 +395,12 @@ export async function checkout(db: Database, userId: string, quoteToken: string)
       JOIN cart_quotes AS quote ON quote.token = placed.quote_token, json_each(quote.items_json) AS item
       WHERE placed.id = ?
     `).bind(orderId),
+    stockContext(db, userId, orderId),
     db.prepare(`
       UPDATE parts SET stock = parts.stock - item.quantity FROM order_items AS item
       WHERE item.order_id = ? AND parts.part_number = item.part_number
     `).bind(orderId),
+    clearStockContext(db, orderId),
     db.prepare('DELETE FROM cart_items WHERE user_id = (SELECT customer_id FROM orders WHERE id = ?)').bind(orderId),
     db.prepare('DELETE FROM cart_quotes WHERE token = (SELECT quote_token FROM orders WHERE id = ?)').bind(orderId),
     ...invalidateImportUndo(db, orderId),
@@ -302,9 +416,17 @@ export async function checkout(db: Database, userId: string, quoteToken: string)
   throw new CommerceError('conflict', REVIEW_AGAIN);
 }
 
+// The original schema stores one processing stage for both fulfilment methods.
+// Project it consistently into separate delivery and collection states.
+const ORDER_STATUS = `CASE
+  WHEN placed.address_json IS NOT NULL AND placed.status = 'Ready' THEN 'Dispatched'
+  WHEN placed.address_json IS NOT NULL AND placed.status = 'Collected' THEN 'Delivered'
+  ELSE placed.status END`;
+
 const ORDER_SUMMARY = `
   placed.id, placed.customer_name AS customerName, placed.customer_email AS customerEmail,
-  placed.tier, placed.status, placed.total_cents AS totalCents, placed.item_count AS itemCount,
+  placed.tier, ${ORDER_STATUS} AS status, placed.total_cents AS totalCents,
+  CASE WHEN placed.address_json IS NULL THEN 'Collection' ELSE 'Delivery' END AS fulfilment, placed.item_count AS itemCount,
   placed.created_at AS createdAt, placed.updated_at AS updatedAt
 `;
 const ORDER_VISIBLE = `
@@ -331,7 +453,7 @@ export async function listOrders(
     ),
     matched AS (
       SELECT ${ORDER_SUMMARY} FROM orders AS placed
-      JOIN options ON options.status IS NULL OR placed.status = options.status
+      JOIN options ON options.status IS NULL OR (${ORDER_STATUS}) = options.status
       JOIN users AS actor ON actor.id = options.actor_id AND ${ORDER_VISIBLE}
     ),
     counts AS (
@@ -364,20 +486,26 @@ export async function listOrders(
 
 export async function getOrder(db: Database, actorId: string, orderId: string): Promise<Order | null> {
   const { results } = await db.prepare(`
-    SELECT ${ORDER_SUMMARY}, item.part_number AS partNumber, item.description, item.quantity,
+    SELECT ${ORDER_SUMMARY}, placed.coupon_code AS couponCode, placed.coupon_discount_cents AS couponDiscountCents,
+      placed.address_json AS addressJson, item.list_price_cents AS listPriceCents, item.part_number AS partNumber, item.description, item.quantity,
       item.unit_price_cents AS unitPriceCents, item.unit_price_cents * item.quantity AS lineTotalCents
     FROM orders AS placed
     JOIN users AS actor ON actor.id = ? AND ${ORDER_VISIBLE}
     JOIN order_items AS item ON item.order_id = placed.id
     WHERE placed.id = ? ORDER BY item.part_number
-  `).bind(actorId, orderId).all<OrderSummary & OrderItem>();
+  `).bind(actorId, orderId).all<OrderSummary & OrderItem & {
+    addressJson: string | null; listPriceCents: number; couponCode: string | null; couponDiscountCents: number;
+  }>();
   if (!results.length) return null;
   const { partNumber: _, description: _description, quantity: _quantity, unitPriceCents: _price,
-    lineTotalCents: _total, ...summary } = results[0];
+    lineTotalCents: _total, addressJson, listPriceCents: _list, ...summary } = results[0];
+  const address: Address | null = addressJson ? JSON.parse(addressJson) : null;
+  const listTotalCents = results.reduce((sum, item) => sum + item.listPriceCents * item.quantity, 0);
   const items = results.map(({ partNumber, description, quantity, unitPriceCents, lineTotalCents }) => ({
     partNumber, description, quantity, unitPriceCents, lineTotalCents,
   }));
-  return { ...summary, items };
+  return { ...summary, items, address, listTotalCents,
+    tradeSubtotalCents: summary.totalCents + summary.couponDiscountCents };
 }
 
 export async function updateOrder(
@@ -388,21 +516,26 @@ export async function updateOrder(
   targetStatus: OrderStatus,
 ): Promise<void> {
   const buyerCancel = expectedStatus === 'Submitted' && targetStatus === 'Cancelled';
-  const staffTransition = (expectedStatus === 'Submitted' && targetStatus === 'Ready') ||
-    (expectedStatus === 'Ready' && (targetStatus === 'Cancelled' || targetStatus === 'Collected'));
+  const dispatch = targetStatus === 'Dispatched' || targetStatus === 'Delivered';
+  const staffTransition = (expectedStatus === 'Submitted' && (targetStatus === 'Ready' || targetStatus === 'Dispatched')) ||
+    (expectedStatus === 'Ready' && (targetStatus === 'Cancelled' || targetStatus === 'Collected')) ||
+    (expectedStatus === 'Dispatched' && targetStatus === 'Delivered');
   if (!buyerCancel && !staffTransition) throw new CommerceError('invalid', 'That order status change is unavailable.');
 
+  const next = targetStatus === 'Dispatched' ? 'Ready' : targetStatus === 'Delivered' ? 'Collected' : targetStatus;
+  const previous = expectedStatus === 'Dispatched' ? 'Ready' : expectedStatus;
   const nonce = crypto.randomUUID();
   const claim = db.prepare(`
     UPDATE orders SET status = ?, updated_at = unixepoch(), mutation_nonce = ?
-    WHERE id = ? AND status = ? AND EXISTS (
+    WHERE id = ? AND status = ? AND (? = 1 OR (address_json IS NOT NULL) = ?) AND EXISTS (
       SELECT 1 FROM users AS actor WHERE actor.id = ? AND actor.status = 'active'
         AND (actor.role = 'staff' OR (actor.role = 'trade' AND actor.id = orders.customer_id AND ? = 1))
     )
-  `).bind(targetStatus, nonce, orderId, expectedStatus, actorId, buyerCancel ? 1 : 0);
+  `).bind(next, nonce, orderId, previous, buyerCancel ? 1 : 0, dispatch ? 1 : 0, actorId, buyerCancel ? 1 : 0);
   const changes = targetStatus === 'Cancelled'
     ? (await db.batch([
         claim,
+        stockContext(db, actorId, orderId, nonce),
         db.prepare(`
           INSERT INTO parts (part_number, description, list_price_cents, stock)
           SELECT item.part_number, item.description, item.list_price_cents, item.quantity
@@ -410,6 +543,7 @@ export async function updateOrder(
           WHERE placed.id = ? AND placed.mutation_nonce = ?
           ON CONFLICT(part_number) DO UPDATE SET stock = parts.stock + excluded.stock
         `).bind(orderId, nonce),
+        clearStockContext(db, orderId),
         ...invalidateImportUndo(db, orderId, nonce),
       ]))[0].meta.changes
     : (await claim.run()).meta.changes;

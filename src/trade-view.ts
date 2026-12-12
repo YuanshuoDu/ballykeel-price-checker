@@ -2,6 +2,7 @@ import { SEARCH_LIMIT } from './catalogue.js';
 import { categories, makes, typesByCategory, type Category } from './classification.js';
 import { euros, h } from './html.js';
 import { icon } from './icons.js';
+import { LOW_STOCK_MAX } from './inventory.js';
 import type { Tier } from './pricing.js';
 import { searchLink, sorts, type CatalogueCounts, type Filters, type SearchPage, type TradePart } from './search.js';
 
@@ -142,8 +143,20 @@ function highlight(value: string, query: string): string {
   return fragments.map((text, i) => i % 2 ? `<mark>${h(text)}</mark>` : h(text)).join('');
 }
 
+function availability(stock: number): string {
+  const low = stock > 0 && stock <= LOW_STOCK_MAX;
+  const state = stock === 0 ? 'empty' : low ? 'low' : 'available';
+  const count = `<strong class="stock-count">${stock}</strong>`;
+  return `<div class="part-stock">
+    <span class="stock stock-${state}">${stock > 0 ? 'In stock' : 'Out of stock'}</span>
+    <span class="stock-quantity">${low ? `Only ${count} left` : `${count} units`}</span>
+  </div>`;
+}
+
 function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage): string {
   const quantity = quantities.get(part.partNumber) ?? 0;
+  // Cart quantities limit further additions but do not reserve any stock.
+  const atLimit = quantity >= Math.min(part.stock, 99);
   const selected = added === part.partNumber && quantity > 0;
   return `<li class="part-row" id="part-${h(part.partNumber)}">
     <div class="part-detail">
@@ -154,14 +167,14 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
         <h3>${highlight(part.description, filters.scope === 'code' ? '' : filters.query)}</h3>
       </div>
     </div>
-    <div class="part-stock"><span class="stock ${part.inStock ? 'stock-available' : 'stock-empty'}">${part.inStock ? 'In stock' : 'Out of stock'}</span></div>
+    ${availability(part.stock)}
     <div class="part-price"><strong>${euros(part.priceCents)}</strong><span>ex VAT</span></div>
     <form method="post" action="/cart/add" class="buy-part">
       <input type="hidden" name="csrf" value="${h(csrf)}">
       <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
       <input type="hidden" name="previous" value="${quantity}">
       <input type="hidden" name="filters" value="${h(searchLink(filters).split('?')[1] ?? '')}">
-      <button class="button button-secondary" type="submit"${!part.inStock || quantity >= 99 ? ' disabled' : ''}>
+      <button class="button button-secondary" type="submit"${atLimit ? ' disabled' : ''}>
         ${icon('cart')} Add to cart
       </button>
       ${quantity ? `<a href="/cart"${selected ? ' role="status"' : ''}>${selected ? 'Added · ' : ''}${quantity} in cart</a>` : ''}

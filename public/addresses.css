@@ -1,0 +1,61 @@
+.address-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.address-heading h1 { margin-top: 9px; }
+.address-heading > p { max-width: 32ch; font-size: .9rem; }
+.address-note { margin-bottom: 18px; border-left: 3px solid #6c9079; }
+.address-list, .address-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.address-list { list-style: none; padding: 0; margin: 0; }
+.address-card, .address-form { padding: clamp(16px, 2.3vw, 26px); }
+.address-card { display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
+.address-card-title, .address-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.address-card-title { justify-content: space-between; }
+.address-card-title h2 { font-size: 1.16rem; }
+.address-lines { flex: 1; line-height: 1.55; }
+.address-lines .muted { font-size: .9rem; margin-top: 8px; }
+.address-actions { padding-top: 14px; border-top: 1px solid var(--rule); }
+.address-delete { margin-left: auto; }
+.address-delete summary {
+  padding-block: 11px;
+  color: #883815;
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 640;
+}
+.address-delete summary:hover { text-decoration: underline; }
+.address-delete[open] { flex-basis: 100%; }
+.address-delete form {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  background: #fff4ed;
+  padding: 14px;
+  border-radius: 8px;
+  font-size: .9rem;
+}
+.address-editor { max-width: 720px; margin-inline: auto; }
+.address-form :is(.address-recipient, .address-line1, .address-line2, .address-actions) { grid-column: 1 / -1; }
+.address-form input { min-width: 0; }
+.address-postcode input { text-transform: uppercase; }
+@media (max-width: 850px) {
+  .address-list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 560px) {
+  .address-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .address-actions { gap: 8px; }
+  .address-actions .button { padding-inline: 12px; font-size: .86rem; }
+  .address-heading > .button { width: 100%; }
+}
