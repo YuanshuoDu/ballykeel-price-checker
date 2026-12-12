@@ -123,6 +123,30 @@ test('only staff with a valid token can update stock, and inventory filters dist
   await expect(empty.getByTestId('inventory-stock')).toHaveText('0');
 });
 
+test('a type selected before the deferred filter script loads still selects its category', async ({ page }) => {
+  await signIn(page, 'staff');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/part-filters.js', async route => {
+    await gate;
+    await route.continue();
+  });
+  const category = page.getByLabel('Category', { exact: true });
+  const type = page.getByLabel('Part type', { exact: true });
+  try {
+    await page.goto('/staff/inventory', { waitUntil: 'commit' });
+    await type.selectOption('Brake pads');
+    await expect(category).toHaveValue('');
+  } finally {
+    release();
+  }
+  await expect(category).toHaveValue('Brakes');
+  await expect(type).toHaveValue('Brake pads');
+  await stockCard(page, 'in-stock').click();
+  await expect(type).toHaveValue('Brake pads');
+  await expect(page.locator('.inventory-row').first()).toContainText('Brake pads');
+});
+
 test('mobile inventory combines part types, stock cards, search and price order', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await signIn(page, 'staff');

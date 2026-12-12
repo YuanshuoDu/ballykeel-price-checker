@@ -14,17 +14,21 @@
     if (partType.selectedIndex === -1) partType.value = '';
   }
 
-  showTypes();
+  // A user can select a type before this deferred script has loaded.
+  function syncSelection() {
+    if (!category.value && partType.value) {
+      category.value = partType.selectedOptions[0].parentElement.label;
+    }
+    showTypes();
+  }
+
+  syncSelection();
   category.addEventListener('change', () => {
     partType.value = '';
     showTypes();
   });
-  partType.addEventListener('change', () => {
-    if (!category.value && partType.value) {
-      category.value = partType.selectedOptions[0].parentElement.label;
-      showTypes();
-    }
-  });
+  partType.addEventListener('change', syncSelection);
+  window.addEventListener('pageshow', event => { if (event.persisted) syncSelection(); });
 
   // A stock card also applies any edits made since the last search.
   const cards = document.querySelectorAll('.inventory-metrics a[data-stock]');
