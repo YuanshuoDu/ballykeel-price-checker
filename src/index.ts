@@ -51,6 +51,10 @@ function page(html: string, status = 200): Response {
   return new Response(html, { status, headers: pageHeaders });
 }
 
+export function signInPage(method: string): Response {
+  return new Response(method === "HEAD" ? null : loginView({ demo: true }), { headers: pageHeaders });
+}
+
 function redirect(location: string, cookie?: string): Response {
   const headers = new Headers(pageHeaders);
   headers.set("Location", location);
@@ -226,7 +230,7 @@ async function staffAction(
 
 async function route(request: Request, db: Database, url: URL): Promise<Response> {
   const { pathname, searchParams } = url;
-  const { method } = request;
+  const method = request.method === "HEAD" ? "GET" : request.method;
 
   if (method === "POST" && pathname === "/login") {
     requireOrigin(request, url);
@@ -243,7 +247,7 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   }
 
   const session = await readSession(db, request);
-  if (pathname === "/") return session ? redirect(landing(session)) : page(loginView({ demo: true }));
+  if (pathname === "/") return session ? redirect(landing(session)) : signInPage(request.method);
   if (!session) return redirect("/");
   if ((pathname === "/staff" || staffPost) && session.user.role !== "staff") {
     throw new RequestError(403, "This page is available to Ballykeel staff.");
@@ -288,7 +292,8 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
-      return await route(request, env.DB, new URL(request.url));
+      const response = await route(request, env.DB, new URL(request.url));
+      return request.method === "HEAD" ? new Response(null, response) : response;
     } catch (error) {
       if (error instanceof RequestError) {
         return page(errorView({

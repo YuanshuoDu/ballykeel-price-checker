@@ -36,6 +36,17 @@ function demo() {
 }
 
 describe("hosted SQLite snapshots", () => {
+  it("serves public link checks and the login form without looking up a database snapshot", async () => {
+    const { visit, store } = demo();
+    store.read = async () => { throw new Error("Unexpected storage access"); };
+    const page = await visit("/");
+    const probe = await serveSnapshot(new Request(origin, { method: "HEAD" }), store);
+    expect(await page.text()).toContain('action="/login"');
+    expect(probe.status).toBe(200);
+    expect(probe.headers.get("content-type")).toBe(page.headers.get("content-type"));
+    expect(probe.body).toBeNull();
+  });
+
   it("preserves both sign-ins during a write conflict and avoids saving read-only requests", async () => {
     const { visit, login, store } = demo();
     const [bronze, gold] = await Promise.all([login("harbour@demo.example"), login("oak@demo.example")]);

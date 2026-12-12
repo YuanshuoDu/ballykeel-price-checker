@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import portal from "../index.js";
+import portal, { signInPage } from "../index.js";
 import { SqliteDatabase } from "./sqlite.js";
 
 export interface SnapshotStore {
@@ -22,6 +22,11 @@ function changes(sqlite: DatabaseSync) {
 }
 
 export async function serveSnapshot(request: Request, store: SnapshotStore): Promise<Response> {
+  if ((request.method === "HEAD" || request.method === "GET") &&
+      new URL(request.url).pathname === "/" && !request.headers.get("Cookie")) {
+    return signInPage(request.method);
+  }
+
   const dir = await mkdtemp(join(tmpdir(), "ballykeel-"));
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
