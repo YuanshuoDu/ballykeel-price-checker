@@ -1,0 +1,140 @@
+/* Keep the long catalogue and cart aligned as their contents change. */
+html { scrollbar-gutter: stable; }
+.cart-indicator {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  padding: 3px 7px;
+  border: 1px solid white;
+  border-radius: 7px;
+  background: var(--green-deep);
+  color: white;
+  font-size: .73rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+.catalogue-grid .cart-indicator { top: 8px; right: 8px; }
+.cart-indicator:focus-visible, .cart-indicator:hover { text-decoration: underline; }
+.part-row:has(.add-error) { background: #fff9f5; }
+.add-error {
+  grid-column: 1 / -1;
+  color: #84341d;
+  font-size: .87rem;
+  overflow-wrap: anywhere;
+}
+.add-error a { font-weight: 650; }
+.buy-part[aria-busy] .button {
+  position: relative;
+  border-color: var(--green-deep);
+  cursor: progress;
+}
+/* Cover the original label without changing the button's dimensions. */
+.buy-part[aria-busy] .button::after {
+  content: "Adding…";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--green-deep);
+  color: white;
+}
+.buy-part[aria-busy] .quantity-stepper { opacity: .7; }
+.add-confirmation {
+  position: fixed;
+  z-index: 20;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--dark);
+  color: white;
+  box-shadow: 0 6px 24px #102c2b26;
+  border-radius: 12px;
+  padding: 12px 18px;
+  font-size: .92rem;
+  font-weight: 620;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+}
+.add-confirmation.above { top: max(16px, env(safe-area-inset-top)); bottom: auto; }
+.add-confirmation:not(:empty)::before {
+  content: "✓";
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--dark);
+  border-radius: 50%;
+  flex: 0 0 23px;
+  height: 23px;
+}
+.add-confirmation.shown { opacity: 1; }
+
+/* Preserve the real links (and their no-script behaviour) under the sliding selection. */
+.view-switch {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+.view-switch a { justify-content: center; }
+.view-switch a[aria-current] { background: transparent; }
+.view-switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 9px) / 2);
+  border-radius: 8px;
+  z-index: -1;
+  background: var(--green-deep);
+}
+.view-switch:has(a:last-child[aria-current])::before { transform: translateX(calc(100% + 3px)); }
+
+/* Only slow navigations show progress. The browser remains responsible for history and focus. */
+html[data-loading] { cursor: progress; }
+html[data-loading]::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--green);
+  z-index: 50;
+  pointer-events: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Animate live content only. A page-sized snapshot can block the next click. */
+  .results .part-row:nth-child(-n+5) .part-media { animation: reveal-part 210ms ease-out backwards; }
+  .results .part-row:nth-child(2) .part-media { animation-delay: 22ms; }
+  .results .part-row:nth-child(3) .part-media { animation-delay: 44ms; }
+  .results .part-row:nth-child(4) .part-media { animation-delay: 66ms; }
+  .results .part-row:nth-child(5) .part-media { animation-delay: 88ms; }
+  .results-heading h2, .basket-layout > section > h2, .cart-main h2, .order-title {
+    animation: feedback-in 180ms ease-out;
+  }
+  .view-switch a { transition: color 140ms ease, background-color 140ms ease; }
+  .view-switch::before { transition: transform 190ms cubic-bezier(.2,.8,.25,1); }
+  .add-confirmation { transform: translateY(7px); transition: opacity 140ms ease, transform 180ms ease-out; }
+  .add-confirmation.above { transform: translateY(-7px); }
+  .add-confirmation.shown { transform: none; }
+  .cart-indicator [role=status] { display: block; animation: indicator-in 230ms ease-out; }
+  .feedback { animation: feedback-in 180ms ease-out; }
+  html[data-loading]::before {
+    background: linear-gradient(90deg, var(--green), var(--accent), var(--green));
+    transform-origin: left center;
+    animation: load-page 4s cubic-bezier(.1,.77,.1,1) both;
+  }
+}
+@keyframes load-page { from { transform: scaleX(.04); } to { transform: scaleX(.92); } }
+@keyframes indicator-in { from { transform: scale(.88); } }
+@keyframes reveal-part { from { opacity: .48; transform: translateY(5px) scale(.98); } }
+@keyframes feedback-in { from { opacity: .55; transform: translateY(4px); } }
+@media print { .add-confirmation, html[data-loading]::before { display: none; } }

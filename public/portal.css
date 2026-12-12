@@ -79,8 +79,6 @@
 .part-row { scroll-margin-block: 25vh; }
 .buy-part { display: grid; gap: 4px; justify-items: end; }
 .buy-part .button { padding: 7px 10px; min-height: 39px; gap: 6px; font-size: .82rem; }
-.buy-part a { font-size: .77rem; }
-.buy-part [role="status"] { color: var(--green); }
 .part-row:has([role="status"]) { background: #f0f8ef; }
 .buy-part .icon { width: 16px; }
 .part-price { overflow-wrap: anywhere; }

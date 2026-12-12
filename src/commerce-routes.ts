@@ -5,7 +5,7 @@ import {
 } from './commerce.js';
 import { cartView, ordersView, orderView, reviewView } from './commerce-views.js';
 import type { Database } from './database.js';
-import { field, page, redirect, RequestError } from './http.js';
+import { field, page, pageHeaders, redirect, RequestError } from './http.js';
 import { readFilters, searchLink } from './search.js';
 import { printOrderView } from './print-order.js';
 
@@ -19,7 +19,13 @@ function quantity(form: FormData, name: string) {
   return Number(value);
 }
 
-export async function cartRoute(db: Database, session: Session, url: URL, form?: FormData) {
+function addResponse(data: object, status = 200) {
+  return Response.json(data, {
+    status, headers: { ...pageHeaders, 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept' },
+  });
+}
+
+export async function cartRoute(db: Database, session: Session, url: URL, form?: FormData, json = false) {
   const { user, csrf } = session;
   const header = { name: user.name, csrf, current: '/cart' };
   const path = url.pathname;
@@ -56,6 +62,17 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
         // Continue to accept the original one-click add form from an open catalogue tab.
         const amount = form.has('quantity') ? quantity(form, 'quantity') : 1;
         await changeCart(db, user.id, code, 'add', amount, previous);
+        if (json) {
+          // Read the saved cart after the same stock-checked write as the HTML form.
+          const cart = await getCart(db, user.id);
+          const line = cart.items.find(item => item.partNumber === code.trim().toUpperCase());
+          if (!line || line.quantity !== previous + amount || !line.available) {
+            throw new CommerceError('conflict', 'Your cart changed. Check your cart before adding more.');
+          }
+          return addResponse({
+            partNumber: line.partNumber, quantity: line.quantity, stock: line.stock, itemCount: cart.itemCount,
+          });
+        }
         // Return only to our own catalogue, with validated search parameters.
         const filters = readFilters(new URLSearchParams(field(form, 'filters')));
         const target = new URL(searchLink(filters), url);
@@ -70,6 +87,7 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
       return backToCart('updated');
     } catch (error) {
       if (!(error instanceof CommerceError)) throw error;
+      if (json && path === '/cart/add') return addResponse({ message: error.message }, statuses[error.code]);
       if (error.code === 'forbidden') throw new RequestError(403, error.message);
       problem = error;
     }

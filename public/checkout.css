@@ -55,8 +55,21 @@
   font-size: .92rem;
 }
 .total-saving strong { margin-left: auto; }
-.price-breakdown .total-saving[hidden] { display: none; }
-#cart-preview { margin-bottom: 12px; }
+
+/* Keep the saved discounts and the current estimate in stable positions. */
+.cart-layout .price-breakdown { margin-top: 12px; }
+.cart-layout .price-breakdown dl { margin-bottom: 0; }
+.cart-layout .price-breakdown dl div { margin-block: 5px; }
+.cart-layout .total-saving { margin-top: 9px; padding: 6px 10px; font-size: .88rem; }
+.cart-saved, #cart-preview { font-weight: 650; color: var(--muted); font-size: .84rem; }
+#cart-preview { margin: 11px -6px 0; padding: 3px 6px; border-radius: 5px; }
+#cart-preview.is-preview { color: #77400d; background-color: #fff3dc; }
+#cart-preview + .order-total { gap: 5px; padding-block: 5px 10px; border-top: 0; }
+.cart-layout .order-payable { padding-top: 7px; margin-top: 2px; }
+.cart-layout .line-total { font-variant-numeric: tabular-nums; }
+.cart-edit.edited + .line-total { color: #77400d; }
+.order-side form #unsaved-cart { margin: 8px 0 0; }
+
 .offer-list { list-style: none; padding: 0; display: grid; gap: 10px; }
 .coupon-option, .chosen-coupon, .coupon-entry, .address-links {
   display: flex;
@@ -116,7 +129,22 @@
 .delivery-info select { width: 100%; margin-top: 6px; text-overflow: ellipsis; }
 .delivery-info label { font-size: .86rem; }
 .delivery-info .help { margin-top: 7px; }
-#address-preview:not(:empty) { font-size: .88rem; margin-top: 9px; }
+#address-preview:not(:empty) {
+  margin-top: 9px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid #87b49d;
+  font-size: .88rem;
+}
+.coupon-option:focus-within, .receive-options label:has(:focus-visible) { border-color: var(--green-deep); }
+.receive-options label:active, .coupon-option:has(button:enabled:active) { background-color: #deefdb; }
+@media (hover: hover) {
+  .coupon-option:has(button:enabled):hover, .receive-options label:hover { border-color: var(--green); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cart-layout :is(.coupon-option, .receive-options label, #cart-preview, .line-total) {
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+}
 .address-links { font-weight: 600; font-size: .86rem; margin-top: 10px; }
 .order-side form .line-problem { margin-bottom: 10px; }
 .destination {

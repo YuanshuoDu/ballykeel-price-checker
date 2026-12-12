@@ -96,7 +96,7 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
       </div>
       ${view === 'grid' ? '<input type="hidden" name="view" value="grid">' : ''}
       <button type="button" class="filter-toggle" aria-expanded="true" aria-controls="filters" hidden>Filters and sorting</button>
-      <div class="search-filters" id="filters">
+      <div class="filter-drawer"><div class="search-filters" id="filters">
         ${filterSelect('category', 'Category', category, [['', 'All categories'], ...available.map(c => [c, c])])}
         <div class="field">
           <label for="part-type">Part type</label>
@@ -110,7 +110,7 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
         ${price('min', 'Min price')}
         ${price('max', 'Max price')}
         ${filterSelect('sort', 'Sort by', sort, Object.entries(sorts))}
-      </div>
+      </div></div>
       ${error ? `<p class="feedback feedback-error" id="matches" role="alert">${h(error)}</p>` : ''}
     </form>
     ${active ? `<div class="search-notes">
@@ -169,7 +169,7 @@ function quantityPicker(partNumber: string, remaining: number): string {
   </div>`;
 }
 
-function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage): string {
+function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage, index: number): string {
   const quantity = quantities.get(part.partNumber) ?? 0;
   // Cart quantities limit further additions but do not reserve any stock.
   const remaining = Math.max(0, Math.min(part.stock, 99) - quantity);
@@ -177,8 +177,9 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
   return `<li class="part-row" id="part-${h(part.partNumber)}">
     <div class="part-detail">
       <div class="part-media">
-        <img class="part-image" src="${h(partImage(part.partType, part.imageId))}" alt="" loading="lazy" decoding="async">
+        <img class="part-image" src="${h(partImage(part.partType, part.imageId))}" alt=""${index < 4 ? '' : ' loading="lazy"'} decoding="async">
         ${part.salePercent ? `<span class="sale-badge">${part.salePercent}% off</span>` : ''}
+        <a class="cart-indicator" href="/cart"${quantity ? '' : ' hidden'}><span${selected ? ' role="status"' : ''}>${quantity ? quantity + ' in cart' : ''}</span></a>
       </div>
       <div>
         <span class="part-code">${highlight(part.partNumber, filters.scope === 'description' ? '' : filters.query)}</span>
@@ -200,7 +201,6 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
       <button class="button button-secondary" type="submit"${remaining ? '' : ' disabled'}>
         ${icon('cart')} Add to cart
       </button>
-      ${quantity ? `<a href="/cart"${selected ? ' role="status"' : ''}>${selected ? 'Added · ' : ''}${quantity} in cart</a>` : ''}
     </form>
   </li>`;
 }
@@ -240,7 +240,7 @@ function catalogue(data: TradePage): string {
       ${filters.view === 'list' ? `<div class="list-columns" aria-hidden="true">
         <span>Part</span><span>Availability</span><span>Your price</span><span>Order</span>
       </div>` : ''}
-      <ul class="part-list">${parts.map(part => partRow(part, data)).join('')}</ul>
+      <ul class="part-list" data-low-stock="${LOW_STOCK_MAX}">${parts.map((part, index) => partRow(part, data, index)).join('')}</ul>
     </div>
     ${pagination(filters, results)}
   </section>`;
@@ -264,5 +264,5 @@ export function tradeContent(data: TradePage): string {
       ${catalogue(data)}
     </div>
   </div>
-  <script src="/search.js" defer></script>`;
+  <div class="add-confirmation" role="status" aria-atomic="true"></div>`;
 }

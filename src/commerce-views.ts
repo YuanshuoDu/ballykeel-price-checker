@@ -41,9 +41,14 @@ function lines(items: Line[]): string {
   </li>`).join('')}</ul>`;
 }
 
-function summary(data: PriceBreakdown, valid = true): string {
+function summary(data: PriceBreakdown, valid = true, editable = false): string {
   const { itemCount, tier, listTotalCents, tradeSubtotalCents, partsSubtotalCents, couponCode, couponDiscountCents, totalCents } = data;
+  const preview = editable && valid;
+  const savings = valid
+    ? `<div class="total-saving">${icon('coupon')} Total saved <strong>${euros(listTotalCents - totalCents)}</strong></div>`
+    : '';
   return `<div class="price-breakdown">
+    ${preview ? `<p class="cart-saved">Saved cart · ${units(itemCount)}</p>` : ''}
     <dl>
       <div><dt>List subtotal</dt><dd>${euros(listTotalCents)}</dd></div>
       <div class="saving"><dt>${tier} discount (${discount[tier]}%)</dt><dd>−${euros(listTotalCents - tradeSubtotalCents)}</dd></div>
@@ -53,7 +58,8 @@ function summary(data: PriceBreakdown, valid = true): string {
         <div><dt>After discounts</dt><dd>${euros(partsSubtotalCents)}</dd></div>` : ''}
       ${couponCode && couponDiscountCents ? `<div class="saving"><dt>Coupon ${h(couponCode)}</dt><dd>−${euros(couponDiscountCents)}</dd></div>` : ''}
     </dl>
-    <div class="order-total" aria-live="polite">
+    ${preview ? savings + '<p id="cart-preview" role="status">Saved totals</p>' : ''}
+    <div class="order-total" aria-live="polite" aria-atomic="true">
       ${data.vatCents !== null && data.vatRatePercent !== null && data.totalInclVatCents !== null
         ? `<div><span>Subtotal ex VAT</span><b data-net>${valid ? euros(totalCents) : '—'}</b></div>
           <div><span>VAT (${data.vatRatePercent}%)</span><b data-vat="${data.vatRatePercent}">${valid ? euros(data.vatCents) : '—'}</b></div>
@@ -62,7 +68,7 @@ function summary(data: PriceBreakdown, valid = true): string {
         : `<div class="order-payable"><span>Total ex VAT<small>${units(itemCount)}</small></span>
             <strong>${euros(totalCents)}</strong></div><small>VAT was not recorded for this order.</small>`}
     </div>
-    ${valid ? `<div class="total-saving">${icon('coupon')} Total saved <strong>${euros(listTotalCents - totalCents)}</strong></div>` : ''}
+    ${preview ? '' : savings}
   </div>`;
 }
 
@@ -187,14 +193,13 @@ export function cartView(user: SignedIn, cart: Cart, options: CartOptions) {
       </div>
       <section class="panel portal-panel order-side">
         <h2>Order summary</h2>
-        <p id="cart-preview" class="help" hidden></p>
-        ${summary(cart, cart.canCheckout)}
+        ${summary(cart, cart.canCheckout, true)}
         <form action="/cart/review" method="post"${coupon ? ` data-coupon="${coupon.kind}" data-amount="${coupon.amount}" data-min="${coupon.minCents}"` : ''}>
           ${csrfField(user.csrf)}
           ${fulfilment(options)}
-          <p class="line-problem" role="status" id="unsaved-cart" hidden>Update your quantities before reviewing the order.</p>
           ${cart.canCheckout ? '' : `<p class="line-problem">${cart.couponIssue ? 'Check your coupon before review.' : 'Resolve unavailable items before review.'}</p>`}
           <button type="submit" class="button button-primary"${cart.canCheckout ? '' : ' disabled'}>Review order ${icon('arrow')}</button>
+          <p class="line-problem" role="status" id="unsaved-cart" hidden>Update your quantities before reviewing the order.</p>
         </form>
         <p class="help">Demo only. No payment or shipment.</p>
       </section>

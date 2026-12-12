@@ -53,6 +53,14 @@ Use two separate browser profiles so the garage and staff have independent sessi
 - Enter a quantity or use **−** and **+**, then choose **Add to cart**. The quantity is the number of additional units. With 6 units in stock and 2 already in your cart you can add up to 4. Each cart line is capped at 99. Without JavaScript, the native number field and server checks still work.
 - Select **On sale only** to show currently discounted parts. A sale badge and crossed-out trade price show the change. Price filters and sorting use the final unit price before any order coupon.
 
+### Interaction and accessibility
+
+- **Add to cart** updates the part badge, remaining quantity limit and navigation count in place after the server confirms the save. Click the part's cart badge to open the cart. Different parts save in sequence. A second submission for the same part is blocked while its request is pending.
+- If an update cannot be confirmed, check the cart or refresh the catalogue. The browser never retries a write automatically. The ordinary form submission and redirect still work without JavaScript.
+- The list and grid links keep the layout switch in place when possible and load current stock and photos from the server. A short-lived tab entry stores scroll coordinates and a navigation hint. It contains no customer details, cart contents or tokens.
+- Edit quantities to compare the **Unsaved preview** with the saved cart discounts. Review remains disabled until changes are saved or reverted. Mobile filters stay out of the keyboard tab order when collapsed.
+- The interface respects the device's reduced motion preference. Confirmation text, focus indicators, stock counts and validation messages are available without animation.
+
 ## Product photos and discounts
 
 1. As staff, open **Inventory**, find a part, select **Manage stock** and then **Manage photo**. Choose a still JPEG, PNG or WebP file for the part. Preview and upload it, or replace or remove an existing photo. Garages see the new image on their next page load. Without a photo, the catalogue uses an original part-type illustration. Illustrations are examples and cannot establish fitment.

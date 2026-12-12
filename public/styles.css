@@ -192,6 +192,39 @@ input::placeholder { color: #566a69; }
 .button-quiet:hover { background: #244043; }
 
 .icon { flex: none; }
+
+/* Controls respond to touch immediately. Hover effects require a pointing device. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .button, .portal-nav a, .text-action, .back-link {
+    transition: color 135ms ease, border-color 150ms ease, background-color 150ms ease,
+      box-shadow 150ms ease, transform 130ms ease-out;
+  }
+  .button .icon, .portal-nav a .icon, .brand img { transition: transform 170ms ease-out; }
+  .button:not(:disabled, [aria-disabled=true]):active { transform: scale(.975); transition-duration: 70ms; }
+  .field :is(input, select, textarea), .query-box input {
+    transition: border-color 130ms ease, box-shadow 150ms ease;
+  }
+  .login-intro::after { animation: enter-part 460ms cubic-bezier(.16,.76,.32,1); }
+  .login-intro .intro-content { animation: enter-caption 320ms ease-out; }
+  .login-panel { animation: enter-caption 280ms ease-out; }
+}
+@keyframes enter-part {
+  from { opacity: .35; transform: translate(10px, -14px) rotate(4deg); }
+}
+@keyframes enter-caption {
+  from { opacity: .7; transform: translateY(7px); }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .brand:hover img { transform: rotate(-5deg); }
+  .portal-nav a:hover .icon { transform: translateY(-2px); }
+  .button-primary:not(:disabled):hover { box-shadow: 0 3px 9px #102c2b26; }
+  .button-primary:not(:disabled):hover > .icon:last-child { transform: translateX(2px); }
+  .buy-part .button:enabled:hover .icon { transform: translateY(-1px) rotate(-7deg); }
+}
+.field :is(input, textarea, select):focus, .query-box input:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px #2471531c;
+}
 .login-layout {
   display: grid;
   grid-template-columns: 1.07fr 1fr;
@@ -332,7 +365,6 @@ input::placeholder { color: #566a69; }
 .category-link .icon { flex: none; color: var(--green); stroke-width: 1.7; }
 .category-link span:first-of-type { overflow-wrap: anywhere; }
 .category-link .count { margin-left: auto; font-size: .76rem; padding: 3px 6px; min-width: 23px; text-align: center; }
-.category-link:hover { background: #edf5ef; }
 .category-link:is([aria-current], :has(+ .type-links)) { background: var(--green-deep); color: white; }
 .category-link:is([aria-current], :has(+ .type-links)) .icon { color: var(--accent); }
 .category-link:is([aria-current], :has(+ .type-links)) .count { background: var(--accent); color: var(--dark); }
@@ -392,7 +424,6 @@ input::placeholder { color: #566a69; }
   cursor: pointer;
 }
 #suggestions strong { font-family: Consolas, monospace; color: var(--green-deep); }
-#suggestions li:hover { background: #f0f5f2; }
 #suggestions li[aria-selected="true"] { background: #e2f5e9; box-shadow: inset 3px 0 var(--green); }
 .check-option, .clear-filters, .sample-link {
   display: inline-flex;
@@ -436,7 +467,6 @@ input::placeholder { color: #566a69; }
 }
 .list-columns span:last-child { text-align: right; }
 .part-row { border-top: 1px solid var(--rule); }
-.part-row:hover { background: #f9fcf9; }
 .part-detail { display: flex; align-items: center; gap: 16px; }
 .part-detail > div { min-width: 0; }
 .part-symbol {
@@ -670,7 +700,6 @@ tbody tr:hover { background: #f7faf6; }
   }
   .filter-toggle::after { content: "+"; font-size: 1.15rem; }
   .filter-toggle[aria-expanded="true"]::after { content: "−"; }
-  .filter-toggle[aria-expanded="false"] + .search-filters { display: none; }
   .search-form:has(.filter-toggle[aria-expanded="false"]) + .search-notes { margin-top: 0; }
   .search-notes { gap: 7px 12px; }
   #suggestions li { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 9px; }

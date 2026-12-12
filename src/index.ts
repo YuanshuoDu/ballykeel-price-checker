@@ -251,7 +251,7 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
       cartCount: staff ? undefined : await cartCount(db, session.user.id),
     }, url, form);
   }
-  if (cart) return cartRoute(db, session, url, form);
+  if (cart) return cartRoute(db, session, url, form, request.headers.get("Accept") === "application/json");
   if (orders) return ordersRoute(db, session, url, orderId, form);
   if (form) return staffAction(db, session, pathname, form, tierId);
   if (pathname === "/staff") {

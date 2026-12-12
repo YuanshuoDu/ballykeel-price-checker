@@ -41,13 +41,15 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/checkout.css">
-  ${session?.current === '/trade' ? '<link rel="stylesheet" href="/catalogue.css">' : ''}
+  ${session?.current === '/trade' ? `<link rel="stylesheet" href="/catalogue.css">
+  <script defer src="/search.js"></script><script defer src="/quick-add.js"></script>` : ''}
   ${session?.current === '/staff/discounts' ? '<link rel="stylesheet" href="/discounts.css"><script defer src="/discounts.js"></script>' : ''}
   ${session?.current === '/staff/coupons' ? '<link rel="stylesheet" href="/coupons.css">' : ''}
   ${session?.current === '/staff/inventory' ? `<link rel="stylesheet" href="/inventory.css">
   <link rel="stylesheet" href="/inventory-part.css">
   <link rel="stylesheet" href="/part-images.css"><script defer src="/part-images.js"></script>` : ''}
   ${session?.current === '/account' ? '<link rel="stylesheet" href="/addresses.css">' : ''}
+  ${session?.cartCount !== undefined ? '<link rel="stylesheet" href="/shopping.css"><script defer src="/shopping.js"></script>' : ''}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>

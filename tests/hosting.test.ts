@@ -55,6 +55,28 @@ async function reviewedCart() {
 
 // These integration tests open multiple on-disk databases and run real password checks.
 describe("hosted SQLite snapshots", { timeout: 30_000 }, () => {
+  it("only confirms a quick add after the cart write survives snapshot contention", async () => {
+    const { visit, login, store } = demo();
+    const cookie = await login("harbour@demo.example");
+    const csrf = hiddenInput(await (await visit("/trade", cookie)).text(), "csrf");
+    const add = (previous: string, quantity: string, token = csrf) =>
+      serveSnapshot(new Request(origin + "/cart/add", {
+        method: "POST", headers: { origin, cookie, accept: "application/json" },
+        body: new URLSearchParams({ csrf: token, partNumber: "BRK-1042", previous, quantity }),
+      }), store);
+    expect((await add("0", "2", "invalid")).status).toBe(403);
+    expect((await add("0", "0")).status).toBe(422);
+    const responses = await Promise.all([add("0", "2"), add("0", "2")]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+    const added = responses.find(r => r.ok)!;
+    expect(added.headers.get("cache-control")).toContain("no-store");
+    expect(await added.json()).toEqual({ partNumber: "BRK-1042", stock: 22, quantity: 2, itemCount: 2 });
+    expect(await responses.find(r => !r.ok)!.json()).toMatchObject({ message: expect.stringContaining("cart changed") });
+    expect((await add("2", "21")).status).toBe(409);
+    expect(await (await add("2", "20")).json()).toMatchObject({ stock: 22, quantity: 22, itemCount: 22 });
+    expect((await visit("/trade", cookie)).status).toBe(200);
+  });
+
   it("only deletes a confirmed part at the expected revision and keeps the catalogue in sync", async () => {
     const { visit, login } = demo();
     const staff = await login("staff@ballykeel.example");

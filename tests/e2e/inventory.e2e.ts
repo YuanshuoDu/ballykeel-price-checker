@@ -58,6 +58,7 @@ test('staff add a part, sort inventory and confirm deletion while garages see th
     await expect(garage.locator('.stock-count')).toHaveText('4');
     await expect(garage.locator('.part-price strong')).toHaveText('€10.00');
     await garage.getByRole('button', { name: 'Add to cart' }).click();
+    await expect(garage.locator('.part-row [role=status]')).toHaveText('1 in cart');
     await garage.goto('/cart');
     await expect(garage.locator('.cart-row').filter({ hasText: code })).toHaveCount(1);
     await staff.setViewportSize({ width: 360, height: 812 });
@@ -182,8 +183,10 @@ test('a full cart line blocks another addition without reserving the available u
   await expect(row.locator('.stock-count')).toHaveText('2');
   try {
     await add.click();
+    await expect(row.getByRole('status')).toContainText('1 in cart');
     await expect(add).toBeEnabled();
     await add.click();
+    await expect(row.getByRole('status')).toContainText('2 in cart');
     await expect(add).toBeDisabled();
     await expect(row.locator('.stock-count')).toHaveText('2');
   } finally {
@@ -210,6 +213,7 @@ test('only one garage can claim the final unit, with one stock movement per orde
       await garage.goto('/trade?q=' + code);
       await expect(garage.locator('.stock-count')).toHaveText('1');
       await garage.getByRole('button', { name: 'Add to cart' }).click();
+      await expect(garage.locator('.part-row [role=status]')).toHaveText('1 in cart');
       await garage.goto('/cart');
       await expect(garage.locator('.cart-row')).toContainText('1 in stock');
       await garage.getByRole('button', { name: 'Review order' }).click();
