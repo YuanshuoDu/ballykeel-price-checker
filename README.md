@@ -87,7 +87,8 @@ Under **Coupons**, staff can create percentage and fixed euro discounts, set a m
 
 ## Manage stock
 
-- In **Inventory**, select a stock summary to filter the catalogue. **Low stock** includes parts with 1 to 5 units. These also count as **In stock**. Search by part number or description. Use **Sort by** or the price and stock column headings to find the lowest or highest values.
+- In **Inventory → Catalogue stock**, combine a part number or description with **Category** and **Part type**. Selecting **Brake pads** also selects **Brakes**. The inventory and trade catalogue use the same classification rules.
+- Select a stock card to narrow the results. The four counts reflect the current search and classification. **Low stock** includes parts with 1 to 5 units. These also count as **In stock**. Choose **All parts** to remove only the stock restriction, or **Clear filters** to start over. Use **Sort by** or the price and stock headings to change the order.
 - Choose **Add part** and enter a unique part number, description, list price ex VAT, starting stock and reason. A saved part is searchable immediately. The same validation rules apply to individual entries and CSV rows.
 - To retire a part, choose **Delete**, check the part details, provide a reason and confirm deletion. This removes its photo, discount and cart entries and expires affected order reviews. Open orders block deletion. Order snapshots and inventory history are retained. For temporary unavailability, set stock to zero.
 - Select **Manage stock**. Use **Set quantity** for a physical count or **Adjust by** for a signed change, such as `+5` for a restock or `-1` for a damaged part. Enter a reason and save. Check the latest details if the description, price or stock history changed. A subsequent cancellation can restore the same quantity while making the original adjustment stale.

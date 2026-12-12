@@ -1,8 +1,9 @@
 import { euros, h } from './html.js';
 import { icon } from './icons.js';
 import { partImage } from './part-art.js';
+import { partFilters } from './part-filters.js';
 import {
-  inventoryUrl, LOW_STOCK_MAX, MAX_STOCK, STOCK_FILTERS,
+  inventoryUrl, LOW_STOCK_MAX, MAX_STOCK,
   type InventoryChange, type InventoryFilters, type InventoryHistory, type InventoryPage, type InventoryPart,
   type StockAdjustmentPart,
 } from './inventory.js';
@@ -34,35 +35,29 @@ function badge(stock: number) {
 
 function inventorySummary(data: InventoryPage, filters: InventoryFilters) {
   const metrics = [
-    { key: 'all', title: 'All parts', count: data.counts.all, detail: 'Entire catalogue' },
+    { key: 'all', title: 'All parts', count: data.counts.all, detail: 'All stock levels' },
     { key: 'in-stock', title: 'In stock', count: data.counts.inStock, detail: 'Includes low stock' },
     { key: 'low', title: 'Low stock', count: data.counts.low, detail: `1 to ${LOW_STOCK_MAX} units` },
     { key: 'empty', title: 'Out of stock', count: data.counts.empty, detail: '0 units' },
   ] as const;
   return `<nav class="inventory-metrics" aria-label="Filter inventory by stock level">
     ${metrics.map(({ key, title, count, detail }) => `<a data-stock="${key}" href="${h(inventoryUrl(filters, {
-      q: '', stock: key, page: 1, part: '', historyPage: 1,
-    }))}"${filters.stock === key && !filters.q ? ' aria-current="page"' : ''}>
+      stock: key, page: 1, part: '', historyPage: 1,
+    }))}#inventory-results"${filters.stock === key ? ' aria-current="page"' : ''}>
       <span>${title}</span><strong>${count}</strong><small>${detail}</small>
     </a>`).join('')}
   </nav>`;
 }
 
-function searchForm(filters: InventoryFilters) {
+function searchForm(filters: InventoryFilters, results: InventoryPage) {
   return `<form class="inventory-search" action="${PATH}#inventory-results" method="get">
     <div class="field">
       <label for="inventory-q">Search inventory</label>
       <input id="inventory-q" name="q" type="search" maxlength="100" placeholder="Part number or description"
         value="${h(filters.q)}">
     </div>
-    <div class="field">
-      <label for="inventory-filter">Stock status</label>
-      <select id="inventory-filter" name="stock">
-        ${Object.entries(STOCK_FILTERS).map(([key, label]) => `<option value="${key}"${filters.stock === key ? ' selected' : ''}>
-          ${label}
-        </option>`).join('')}
-      </select>
-    </div>
+    ${partFilters(filters, results)}
+    ${filters.stock !== 'all' ? `<input type="hidden" name="stock" value="${filters.stock}">` : ''}
     <div class="field">
       <label for="inventory-sort">Sort by</label>
       <select id="inventory-sort" name="sort">
@@ -93,19 +88,26 @@ function partDetails(part: InventoryPart, lazy = false) {
   </div>`;
 }
 
+function partFormUrl(filters: InventoryFilters, code = '') {
+  return inventoryUrl(filters, { part: code, historyPage: 1 }, code ? '/staff/inventory/delete' : '/staff/inventory/new');
+}
+
 function inventoryRow(filters: InventoryFilters, part: InventoryPart, index: number) {
   const adjust = inventoryUrl(filters, { part: part.partNumber, historyPage: 1 });
   return `<tr class="inventory-row"${filters.part === part.partNumber ? ' data-selected="true"' : ''}>
     <th scope="row">${partDetails(part, index >= 7)}</th>
-    <td class="inventory-price"><span>List price ex VAT</span>${euros(part.listPriceCents)}</td>
-    <td class="inventory-quantity"><strong data-testid="inventory-stock">${part.stock}</strong>
-      <span>${part.stock === 1 ? 'unit' : 'units'}</span>
+    <td class="inventory-classification">
+      <strong>${h(part.category)}</strong><span>${h(part.partType)}</span>
     </td>
-    <td class="inventory-status">${badge(part.stock)}</td>
+    <td class="inventory-price"><span>List price ex VAT</span>${euros(part.listPriceCents)}</td>
+    <td class="inventory-quantity">
+      <div><strong data-testid="inventory-stock">${part.stock}</strong> ${part.stock === 1 ? 'unit' : 'units'}</div>
+      ${badge(part.stock)}
+    </td>
     <td class="inventory-actions">
       <div>
         <a class="button button-secondary" href="${h(adjust)}#stock-adjustment">Manage stock</a>
-        <a class="inventory-delete" href="${PATH}/delete?part=${encodeURIComponent(part.partNumber)}"
+        <a class="inventory-delete" href="${h(partFormUrl(filters, part.partNumber))}"
           aria-label="Delete part ${h(part.partNumber)}" title="Delete part ${h(part.partNumber)}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -136,16 +138,17 @@ function partsPanel(filters: InventoryFilters, results: InventoryPage) {
     <div class="inventory-heading">
       <h2 id="inventory-parts">Catalogue stock</h2>
       <p class="muted" role="status">${results.total} ${results.total === 1 ? 'part' : 'parts'} found</p>
-      ${filters.q || filters.stock !== 'all' || filters.sort !== 'part'
+      ${filters.q || filters.category || filters.partType || filters.stock !== 'all' || filters.sort !== 'part'
         ? `<a class="back-link" href="${PATH}">Clear filters</a>` : ''}
     </div>
-    ${searchForm(filters)}
+    ${searchForm(filters, results)}
+    ${inventorySummary(results, filters)}
     ${results.parts.length ? `<table class="inventory-parts" aria-labelledby="inventory-parts">
       <thead><tr>
         <th scope="col">Part</th>
+        <th scope="col">Category</th>
         ${sortHeading(filters, 'price', 'List price ex VAT')}
         ${sortHeading(filters, 'stock', 'Stock')}
-        <th scope="col">Status</th>
         <th scope="col">Actions</th>
       </tr></thead>
       <tbody>${results.parts.map((part, index) => inventoryRow(filters, part, index)).join('')}</tbody>
@@ -168,6 +171,7 @@ function adjustmentPanel(
     ${part ? `<div class="inventory-editor">
       <div class="inventory-selected">
         ${partDetails(part)}
+        <p class="muted">${h(part.category)} / ${h(part.partType)}</p>
         <div class="inventory-current">
           <span class="muted">Current stock</span>
           <strong data-testid="adjustment-stock">${part.stock}</strong>
@@ -192,6 +196,8 @@ function adjustmentForm(user: SignedIn, filters: InventoryFilters, part: StockAd
       <input type="hidden" name="expectedStock" value="${part.stock}">
       <input type="hidden" name="expectedVersion" value="${h(part.version)}">
       <input type="hidden" name="q" value="${h(filters.q)}">
+      <input type="hidden" name="category" value="${h(filters.category)}">
+      <input type="hidden" name="type" value="${h(filters.partType)}">
       <input type="hidden" name="stock" value="${filters.stock}">
       <input type="hidden" name="page" value="${filters.page}">
       <input type="hidden" name="sort" value="${h(filters.sort)}">
@@ -273,9 +279,8 @@ export function inventoryView(
     <div class="page-heading inventory-toolbar">
       <h1>Inventory</h1>
       <a class="back-link" href="#stock-history">Stock history</a>
-      <a class="button button-primary" href="${PATH}/new"><span aria-hidden="true">+</span> Add part</a>
+      <a class="button button-primary" href="${h(partFormUrl(filters))}"><span aria-hidden="true">+</span> Add part</a>
     </div>
-    ${inventorySummary(results, filters)}
     ${filters.part ? adjustmentPanel(user, filters, part, fields, statusMessage) : statusMessage}
     ${photoPanel}
     ${partsPanel(filters, results)}

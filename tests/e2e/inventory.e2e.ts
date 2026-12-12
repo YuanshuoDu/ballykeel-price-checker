@@ -9,9 +9,12 @@ async function signIn(page: Page, role: 'staff' | 'garage' | 'lee') {
   await expect(page).toHaveURL(role === 'staff' ? /\/staff$/ : /\/trade$/);
 }
 
-async function inventorySearch(page: Page, query: string, stock = 'all') {
+function stockCard(page: Page, stock: 'all' | 'in-stock' | 'low' | 'empty') {
+  return page.locator(`.inventory-metrics a[data-stock="${stock}"]`);
+}
+
+async function inventorySearch(page: Page, query: string) {
   await page.getByLabel('Search inventory').fill(query);
-  await page.getByLabel('Stock status').selectOption(stock);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   return page.locator('.inventory-row');
 }
@@ -105,14 +108,62 @@ test('only staff with a valid token can update stock, and inventory filters dist
   await expect(page.getByRole('link', { name: /^Out of stock/ })).toHaveAttribute('href', '/staff/inventory?stock=empty');
 
   await page.getByRole('link', { name: 'Inventory', exact: true }).click();
-  const low = await inventorySearch(page, 'battery', 'low');
+  await expect(page.locator('.inventory-metrics a[data-stock]')).toHaveCount(4);
+  await expect(page.locator('select[name="stock"]')).toHaveCount(0);
+  await stockCard(page, 'low').click();
+  const low = await inventorySearch(page, 'battery');
   await expect(low).toHaveCount(1);
   await expect(low).toContainText('BAT-0096');
   await expect(low.getByTestId('inventory-stock')).toHaveText('4');
-  const empty = await inventorySearch(page, 'filter', 'empty');
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  await stockCard(page, 'empty').click();
+  const empty = await inventorySearch(page, 'filter');
   await expect(empty).toHaveCount(1);
   await expect(empty).toContainText('FLT-0321');
   await expect(empty.getByTestId('inventory-stock')).toHaveText('0');
+});
+
+test('mobile inventory combines part types, stock cards, search and price order', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await signIn(page, 'staff');
+  await page.goto('/staff/inventory');
+  const catalogue = page.getByRole('region', { name: 'Catalogue stock' });
+  const category = catalogue.getByLabel('Category', { exact: true });
+  const type = catalogue.getByLabel('Part type', { exact: true });
+  const sort = catalogue.getByLabel('Sort by');
+  const query = catalogue.getByLabel('Search inventory');
+
+  await type.selectOption('Brake pads');
+  await expect(category).toHaveValue('Brakes');
+  await category.selectOption('Filters');
+  await expect(type).toHaveValue('');
+  await type.selectOption('Cabin filters');
+  await sort.selectOption('price-asc');
+  const rows = await inventorySearch(page, 'filter');
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(['FLT-0321', 'FLT-0312']);
+  await expect(rows.first()).toContainText('Filters');
+  await expect(rows.first()).toContainText('Cabin filters');
+  expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await stockCard(page, 'in-stock').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('FLT-0312');
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({
+    category: 'Filters', type: 'Cabin filters', q: 'filter', sort: 'price-asc', stock: 'in-stock',
+  });
+  await expect(query).toHaveValue('filter');
+  await expect(category).toHaveValue('Filters');
+  await expect(type).toHaveValue('Cabin filters');
+  await expect(sort).toHaveValue('price-asc');
+
+  await catalogue.getByRole('link', { name: 'Clear filters' }).click();
+  await expect(stockCard(page, 'all')).toHaveAttribute('aria-current', 'page');
+  await expect(category).toHaveValue('');
+  await expect(type).toHaveValue('');
+  await expect(query).toHaveValue('');
+  await expect(sort).toHaveValue('part');
+  expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test('staff changes reach desktop and mobile garages and a stale edit cannot overwrite a recount', async ({

@@ -3,7 +3,7 @@ import { getCatalogueStatus } from './catalogue.js';
 import type { Database } from './database.js';
 import { euros, h } from './html.js';
 import { field, page, redirect, RequestError } from './http.js';
-import { getInventoryPart, InventoryError, MAX_STOCK, type InventoryPart } from './inventory.js';
+import { getInventoryPart, InventoryError, inventoryUrl, MAX_STOCK, readInventoryFilters, type InventoryPart } from './inventory.js';
 import { createInventoryPart, deleteInventoryPart } from './inventory-parts.js';
 import { partImage } from './part-art.js';
 import { csrfField, feedback, page as layout } from './views.js';
@@ -61,7 +61,10 @@ function deleteFields(part: InventoryPart) {
 export async function inventoryPartRoute(db: Database, session: Session, url: URL, form?: FormData) {
   const removing = url.pathname === PATH + '/delete';
   const input = details(form);
-  const code = form ? input.partNumber : (url.searchParams.get('part') ?? '').trim().toUpperCase();
+  const filters = readInventoryFilters(url.searchParams);
+  // Carry only the list filters. The posted part number identifies the mutation.
+  const list = new URL(inventoryUrl(filters, { part: '', historyPage: 1 }), url);
+  const code = form ? input.partNumber : filters.part;
   let issue: InventoryError | undefined;
   if (form) {
     const raw = field(form, 'revision');
@@ -72,10 +75,12 @@ export async function inventoryPartRoute(db: Database, session: Session, url: UR
           throw new InventoryError(422, 'Confirm the part number before deleting this part.');
         }
         await deleteInventoryPart(db, session.user.id, input, revision);
-        return redirect(PATH + '?notice=deleted');
+      } else {
+        await createInventoryPart(db, session.user.id, input, revision);
       }
-      await createInventoryPart(db, session.user.id, input, revision);
-      return redirect(PATH + '?notice=created&part=' + encodeURIComponent(code) + '#stock-adjustment');
+      list.searchParams.set('notice', removing ? 'deleted' : 'created');
+      if (!removing) list.searchParams.set('part', code);
+      return redirect(list.pathname + list.search + (removing ? '' : '#stock-adjustment'));
     } catch (error) {
       if (!(error instanceof InventoryError)) throw error;
       if (error.status === 403 || error.status === 404) throw new RequestError(error.status, error.message);
@@ -89,7 +94,8 @@ export async function inventoryPartRoute(db: Database, session: Session, url: UR
   const part = removing ? await getInventoryPart(db, code) : null;
   if (removing && !part) throw new RequestError(404, 'That part is no longer in the catalogue.');
   const title = removing ? 'Delete part' : 'Add part';
-  const cancel = part ? PATH + '?q=' + encodeURIComponent(code) : PATH;
+  const cancel = part && !list.search ? PATH + '?q=' + encodeURIComponent(code) : list.pathname + list.search;
+  const action = PATH + (removing ? '/delete' : '/new') + list.search;
   return page(layout(title, `<div class="inventory-part-form">
     <div class="page-heading">
       <a class="back-link" href="${h(cancel)}">← Back to inventory</a>
@@ -98,7 +104,7 @@ export async function inventoryPartRoute(db: Database, session: Session, url: UR
         : 'Saving publishes this part to the trade catalogue. You can add a photo or discount next.'}</p>
     </div>
     ${issue ? feedback(issue.message, 'error') : ''}
-    <form class="panel portal-panel stack" method="post" action="${PATH}/${removing ? 'delete' : 'new'}">
+    <form class="panel portal-panel stack" method="post" action="${h(action)}">
       ${csrfField(session.csrf)}
       <input type="hidden" name="revision" value="${state.revision}">
       ${part ? deleteFields(part) : addFields(input)}

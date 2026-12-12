@@ -62,6 +62,77 @@ describe('stock management', () => {
     });
   });
 
+  it('uses trade categories, infers a type parent and discards invalid or conflicting options', () => {
+    expect(filters('type=Brake+pads')).toMatchObject({ category: 'Brakes', partType: 'Brake pads' });
+    expect(filters('category=Unknown&type=Cabin+filters')).toMatchObject({ category: 'Filters', partType: 'Cabin filters' });
+    expect(filters('category=Filters&type=Brake+pads')).toMatchObject({ category: 'Filters', partType: '' });
+    expect(filters('category=constructor&type=unknown')).toMatchObject({ category: '', partType: '' });
+    const selected = filters('q=Focus&type=Brake+pads&sort=price-asc');
+    const link = inventoryUrl(selected, { stock: 'low', page: 2, part: code, historyPage: 3 });
+    expect(readInventoryFilters(new URL(link, url).searchParams)).toEqual({
+      ...selected, stock: 'low', page: 2, part: code, historyPage: 3,
+    });
+    expect(inventoryUrl(selected, { category: '' })).toBe('/staff/inventory?q=Focus&sort=price-asc');
+  });
+
+  it('counts stock inside the search and type while keeping all catalogue options available', async () => {
+    sqlite.exec(`INSERT INTO parts VALUES
+      ('LOW-PAD', 'Rear brake pads Ford Focus', 1200, 5),
+      ('NO-PAD', 'Rear brake pads Ford Focus', 1500, 0),
+      ('NO-DISC', 'Rear brake discs Ford Focus', 1500, 0),
+      ('OTHER-PAD', 'Front brake pads Opel Astra', 1500, 1),
+      ('FLT-CAB', 'Cabin air filter Ford Focus', 1500, 1)`);
+    const query = 'q=fOCus&category=Brakes&type=Brake+pads';
+    const low = await listInventory(db, filters(query + '&stock=low'));
+    expect(low).toMatchObject({
+      total: 1, parts: [{ partNumber: 'LOW-PAD', category: 'Brakes', partType: 'Brake pads', stock: 5 }],
+      counts: { all: 3, inStock: 2, low: 1, empty: 1 },
+    });
+    expect(low.categories.get('Brakes')).toBe(5);
+    expect(low.categories.get('Filters')).toBe(2);
+    expect(low.types.get('Brake pads')).toBe(4);
+    expect(low.types.get('Cabin filters')).toBe(1);
+    expect(await getInventoryPart(db, 'FLT-CAB')).toMatchObject({ category: 'Filters', partType: 'Cabin filters' });
+    const stocked = await listInventory(db, filters(query + '&stock=in-stock'));
+    expect(stocked.total).toBe(2);
+    expect(stocked.counts).toEqual(low.counts);
+    const empty = await listInventory(db, filters('q=focus&type=Cabin+filters&stock=empty'));
+    expect(empty).toMatchObject({ total: 0, page: 1, pageCount: 1, counts: { all: 1, inStock: 1, low: 1, empty: 0 } });
+    expect(empty.categories).toEqual(low.categories);
+    expect(empty.types).toEqual(low.types);
+  });
+
+  it('applies classification before slicing a sorted page and still prioritises an exact part number', async () => {
+    const insert = sqlite.prepare('INSERT INTO parts VALUES (?, ?, ?, ?)');
+    for (let i = 1; i <= 25; i++) {
+      insert.run('PAD-' + i, 'Brake pads for BRK-1042', i, 4);
+      insert.run('DISC-' + i, 'Brake discs for BRK-1042', i, 4);
+    }
+    const query = 'q=brk-1042&type=Brake+pads&sort=price-asc';
+    const first = await listInventory(db, filters(query));
+    expect(first.parts[0].partNumber).toBe(code);
+    expect(first.parts[1].listPriceCents).toBe(1);
+    const second = await listInventory(db, filters(query + '&page=9'));
+    expect(second).toMatchObject({ total: 26, page: 2, pageCount: 2, counts: { all: 26, low: 25 } });
+    expect(second.parts.map(p => p.listPriceCents)).toEqual([20, 21, 22, 23, 24, 25]);
+  });
+
+  it('updates classification counts on an import and its undo, even with no visible rows', async () => {
+    const preview = await prepareCataloguePreview(db, staffId, [
+      { partNumber: code, description: 'Unspecified accessory', listPriceCents: 5200, stock: 22 },
+    ]);
+    await applyCatalogue(db, preview.previewId, staffId);
+    const after = await listInventory(db, filters('category=Brakes'));
+    expect(after.counts).toEqual({ all: 0, inStock: 0, low: 0, empty: 0 });
+    expect(after.categories.has('Brakes')).toBe(false);
+    expect(after.types.get('Other parts')).toBe(1);
+    await undoCatalogue(db, 1);
+    const restored = await listInventory(db, filters('category=Brakes'));
+    expect(restored.total).toBe(1);
+    expect(restored.types.get('Brake pads')).toBe(1);
+    expect(restored.categories.has('Other')).toBe(false);
+  });
+
   it('returns exact totals across result pages and prefers an exact part code', async () => {
     const insert = sqlite.prepare('INSERT INTO parts (part_number, description, list_price_cents, stock) VALUES (?, ?, 1200, 3)');
     for (let index = 1; index <= 42; index++) insert.run(`TST-${String(index).padStart(3, '0')}`, 'Demo bearing');
@@ -234,6 +305,7 @@ describe('stock management', () => {
     const form = new FormData();
     for (const [name, value] of Object.entries({
       partNumber: code, mode: 'set', expectedStock: '22', expectedVersion: initialChange.expectedVersion,
+      q: 'Focus', category: 'Brakes', type: 'Brake pads', stock: 'in-stock', sort: 'stock-desc',
       quantity: '4', reason: 'Recount <loading bay>',
     })) form.append(name, value);
 
@@ -241,6 +313,9 @@ describe('stock management', () => {
     expect(response.status).toBe(303);
     const returned = new URL(response.headers.get('Location')!, url);
     expect(returned.searchParams.get('part')).toBe(code);
+    expect(Object.fromEntries(returned.searchParams)).toMatchObject({
+      q: 'Focus', category: 'Brakes', type: 'Brake pads', stock: 'in-stock', sort: 'stock-desc',
+    });
     const saved = await (await inventoryRoute(db, staff, returned)).text();
     expect(saved).toContain('Stock updated.');
     expect(saved).toContain('Recount &lt;loading bay&gt;');

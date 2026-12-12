@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Session } from '../src/auth';
 import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalogue } from '../src/catalogue';
 import { changeCart, checkout, getCart, getOrder, quoteCart, setCoupon, updateOrder } from '../src/commerce';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
 import { getInventoryPart, inventoryHistory, updateStock } from '../src/inventory';
+import { inventoryPartRoute } from '../src/inventory-part-form';
 import { createInventoryPart, deleteInventoryPart } from '../src/inventory-parts';
 import { findParts, readFilters } from '../src/search';
 
@@ -21,6 +23,17 @@ const input = {
   partNumber: ' air-2026/a ', description: ' Air filter Ford Focus ', price: '12.3', stock: '8', reason: ' New range ',
 };
 const remove = { partNumber: code, reason: 'Discontinued' };
+const session: Session = {
+  user: { id: staff, name: 'Ballykeel Staff', role: 'staff', tier: null },
+  tokenHash: 'staff-session', csrf: 'sample-token',
+};
+const path = '/staff/inventory';
+
+function fields(values: Record<string, string>) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(values)) form.set(name, value);
+  return form;
+}
 
 describe('manual inventory additions and removals', () => {
   let sqlite: DatabaseSync;
@@ -31,6 +44,59 @@ describe('manual inventory additions and removals', () => {
     sqlite.exec(schema);
     db = new SqliteDatabase(sqlite);
     return () => sqlite.close();
+  });
+
+  it('carries list filters through add, validation and cancel without accepting an external return path', async () => {
+    const query = '?q=brake+%26+pads&category=Brakes&type=Brake+pads&stock=low&sort=stock-asc&page=2';
+    const url = new URL(path + '/new' + query + '&part=BAT-0075&historyPage=2&return=https://elsewhere.example', 'https://test.example');
+    const form = fields({ ...input, revision: '0', price: '-1' });
+    const initial = await inventoryPartRoute(db, session, url);
+    const invalid = await inventoryPartRoute(db, session, url, form);
+    expect(invalid.status).toBe(422);
+    for (const html of [await initial.text(), await invalid.text()]) {
+      const escaped = query.replaceAll('&', '&amp;');
+      expect(html).toContain(`href="${path}${escaped}">Cancel`);
+      expect(html).toContain(`href="${path}${escaped}">← Back to inventory`);
+      expect(html).toContain(`action="${path}/new${escaped}"`);
+      expect(html).not.toContain('elsewhere.example');
+    }
+    form.set('price', input.price);
+    const created = await inventoryPartRoute(db, session, url, form);
+    expect(created.headers.get('Location')).toBe(path + query + '&notice=created&part=AIR-2026%2FA#stock-adjustment');
+  });
+
+  it('retains the filtered list across deletion and never uses a query part as the posted target', async () => {
+    const query = '?q=pad&category=Brakes&type=Brake+pads&stock=low&sort=price-desc&page=3';
+    const url = new URL(path + '/delete' + query + '&part=' + code, 'https://test.example');
+    const initial = await inventoryPartRoute(db, session, url);
+    const form = fields({ ...remove, revision: '0' });
+    const invalid = await inventoryPartRoute(db, session, url, form);
+    expect(invalid.status).toBe(422);
+    for (const html of [await initial.text(), await invalid.text()]) {
+      const escaped = query.replaceAll('&', '&amp;');
+      expect(html).toContain(`href="${path}${escaped}">Cancel`);
+      expect(html).toContain(`action="${path}/delete${escaped}"`);
+      expect(html).toContain(`name="partNumber" value="${code}"`);
+    }
+    form.set('confirm', code);
+    url.searchParams.set('part', 'FLT-0310');
+    const deleted = await inventoryPartRoute(db, session, url, form);
+    expect(deleted.headers.get('Location')).toBe(path + query + '&notice=deleted');
+    expect(await getInventoryPart(db, code)).toBeNull();
+    expect(await getInventoryPart(db, 'FLT-0310')).not.toBeNull();
+  });
+
+  it('keeps the original add and delete destinations without valid filters', async () => {
+    const add = new URL(path + '/new?stock=unknown&sort=invalid&page=0&category=invalid', 'https://test.example');
+    const cancelAdd = await inventoryPartRoute(db, session, add);
+    expect(await cancelAdd.text()).toContain(`href="${path}">Cancel`);
+    const created = await inventoryPartRoute(db, session, add, fields({ ...input, revision: '0' }));
+    expect(created.headers.get('Location')).toBe(path + '?notice=created&part=AIR-2026%2FA#stock-adjustment');
+    const del = new URL(path + '/delete?part=' + code, add);
+    const cancelDelete = await inventoryPartRoute(db, session, del);
+    expect(await cancelDelete.text()).toContain(`href="${path}?q=${code}">Cancel`);
+    const deleted = await inventoryPartRoute(db, session, del, fields({ ...remove, confirm: code, revision: '1' }));
+    expect(deleted.headers.get('Location')).toBe(path + '?notice=deleted');
   });
 
   it('uses the import rules, updates trade search and logs both changes under the staff name', async () => {

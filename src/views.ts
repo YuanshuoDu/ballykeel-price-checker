@@ -41,6 +41,7 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/checkout.css">
+  ${session?.current === '/trade' || session?.current === '/staff/inventory' ? '<script defer src="/part-filters.js"></script>' : ''}
   ${session?.current === '/trade' ? `<link rel="stylesheet" href="/catalogue.css">
   <script defer src="/search.js"></script><script defer src="/quick-add.js"></script>` : ''}
   ${session?.current === '/staff/discounts' ? '<link rel="stylesheet" href="/discounts.css"><script defer src="/discounts.js"></script>' : ''}

@@ -24,7 +24,7 @@ test('staff photos load in both catalogue views, resize before upload and revert
   const jpeg = await staff.screenshot({ type: 'jpeg', quality: 90 });
   await signIn(staff, 'staff@ballykeel.example');
   const code = 'BRK-1042';
-  const editor = '/staff/inventory?part=' + code;
+  const editor = '/staff/inventory?category=Brakes&type=Brake+pads&part=' + code;
   await staff.goto(editor);
   const panel = staff.locator('#part-image');
   const file = panel.getByLabel('Photo file');
@@ -38,6 +38,7 @@ test('staff photos load in both catalogue views, resize before upload and revert
     await expect(panel.locator('canvas')).toBeVisible();
     await panel.getByRole('button', { name: 'Upload photo' }).click();
     await expect(image).toHaveAttribute('src', /^\/part-images\//);
+    await expect(staff.getByLabel('Part type', { exact: true })).toHaveValue('Brake pads');
     const original = (await image.getAttribute('src'))!;
     await expectLoaded(image, original);
     expect((await request.get(original, { maxRedirects: 0 })).status()).toBe(303);
@@ -68,6 +69,7 @@ test('staff photos load in both catalogue views, resize before upload and revert
 
     await panel.getByRole('button', { name: 'Remove photo' }).click();
     await expectLoaded(image, fallback);
+    await expect(staff.getByLabel('Category', { exact: true })).toHaveValue('Brakes');
     await garage.reload();
     await expectLoaded(gridPhoto, fallback);
     expect((await garage.request.get(replacement)).status()).toBe(404);

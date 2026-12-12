@@ -4,6 +4,7 @@ import type { Database } from './database.js';
 import { h } from './html.js';
 import { field, page, redirect, RequestError } from './http.js';
 import { icon } from './icons.js';
+import { inventoryUrl, readInventoryFilters, type InventoryFilters } from './inventory.js';
 import { partImage } from './part-art.js';
 import { csrfField, errorView } from './views.js';
 
@@ -13,13 +14,14 @@ const MAX_TOTAL = 2 * 1024 * 1024;
 type Size = { width: number; height: number };
 type Photo = Size & { id: string | null; byteSize: number; description: string };
 
-export async function imagePanel(db: Database, csrf: string, partNumber: string): Promise<string> {
+export async function imagePanel(db: Database, csrf: string, partNumber: string, filters?: InventoryFilters): Promise<string> {
   const photo = await db.prepare(`
     SELECT p.description, i.id, i.width, i.height, i.byte_size AS byteSize
     FROM parts p LEFT JOIN part_images i ON i.part_number = p.part_number WHERE p.part_number = ?
   `).bind(partNumber).first<Photo>();
   if (!photo) return '';
   const src = partImage(classify(photo.description).partType, photo.id);
+  const action = filters ? inventoryUrl(filters, { part: '', historyPage: 1 }, '/staff/images') : '/staff/images';
   const fields = `${csrfField(csrf)}
     <input type="hidden" name="partNumber" value="${h(partNumber)}">
     <input type="hidden" name="currentId" value="${h(photo.id ?? '')}">`;
@@ -33,7 +35,7 @@ export async function imagePanel(db: Database, csrf: string, partNumber: string)
       <p class="muted">${h(partNumber)} · ${photo.id
         ? `${photo.width} × ${photo.height} px · ${Math.ceil(photo.byteSize / 1024)} KiB`
         : 'Garages see the catalogue illustration.'}</p>
-      <form method="post" action="/staff/images" enctype="multipart/form-data">
+      <form method="post" action="${h(action)}" enctype="multipart/form-data">
         ${fields}<input type="hidden" name="action" value="save">
         <div class="field">
           <label for="photo-file">Photo file</label>
@@ -47,7 +49,7 @@ export async function imagePanel(db: Database, csrf: string, partNumber: string)
         </div>
         <button type="submit" class="button button-primary">${icon('upload')} ${photo.id ? 'Replace' : 'Upload'} photo</button>
       </form>
-      ${photo.id ? `<form action="/staff/images" method="post">
+      ${photo.id ? `<form action="${h(action)}" method="post">
         ${fields}<input type="hidden" name="action" value="remove">
         <button type="submit" class="button button-danger">Remove photo</button>
       </form>` : ''}
@@ -158,7 +160,7 @@ export async function imageRoute(db: Database, session: Session, url: URL, form?
   const part = field(form, 'partNumber');
   const current = field(form, 'currentId');
   const action = field(form, 'action');
-  const backHref = '/staff/inventory?part=' + encodeURIComponent(part) + '#part-image';
+  const backHref = inventoryUrl(readInventoryFilters(url.searchParams), { part, historyPage: 1 }) + '#part-image';
   const fail = (status: number, message: string) =>
     page(errorView({ status, title: 'Photo not saved', message, backHref }), status);
   if (url.pathname !== '/staff/images' || !/^[A-Z0-9][A-Z0-9_./-]{0,39}$/.test(part) ||

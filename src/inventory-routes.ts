@@ -18,6 +18,8 @@ export async function inventoryRoute(db: Database, session: Session, url: URL, f
   if (url.pathname !== '/staff/inventory') return inventoryPartRoute(db, session, url, form);
   const filters = readInventoryFilters(form ? new URLSearchParams({
     q: field(form, 'q'),
+    category: field(form, 'category'),
+    type: field(form, 'type'),
     stock: field(form, 'stock'),
     sort: field(form, 'sort'),
     page: field(form, 'page'),
@@ -67,6 +69,6 @@ export async function inventoryRoute(db: Database, session: Session, url: URL, f
     { name: session.user.name, csrf: session.csrf, current: '/staff/inventory' },
     { ...filters, page: results.page }, results, part, history, fields,
     { notice, error: issue?.message },
-    part ? await imagePanel(db, session.csrf, part.partNumber) : '',
+    part ? await imagePanel(db, session.csrf, part.partNumber, filters) : '',
   ), issue?.status ?? 200);
 }

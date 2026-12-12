@@ -1,5 +1,6 @@
 import type { Database } from './database.js';
-import { classify } from './classification.js';
+import { classify, type Category } from './classification.js';
+import { readFilters } from './search.js';
 
 export const MAX_STOCK = 1_000_000;
 export const LOW_STOCK_MAX = 5;
@@ -9,18 +10,24 @@ const INVENTORY_PATH = '/staff/inventory';
 
 export type StockFilter = 'all' | 'in-stock' | 'low' | 'empty';
 type InventoryRow = { partNumber: string; description: string; stock: number; listPriceCents: number; imageId: string | null };
-export type InventoryPart = InventoryRow & { partType: string };
+export type InventoryPart = InventoryRow & { category: Category; partType: string };
 export type StockAdjustmentPart = InventoryPart & { version: string };
 const SORT_COLUMNS = {
   part: 'partNumber', 'stock-asc': 'stock ASC, partNumber', 'stock-desc': 'stock DESC, partNumber',
   'price-asc': 'listPriceCents ASC, partNumber', 'price-desc': 'listPriceCents DESC, partNumber',
 };
 export type InventoryFilters = {
+  category: Category | ''; partType: string;
   q: string; stock: StockFilter; sort: keyof typeof SORT_COLUMNS; page: number; part: string; historyPage: number;
 };
 type Pagination = { total: number; page: number; pageCount: number };
 type StockCounts = { all: number; inStock: number; low: number; empty: number };
-export type InventoryPage = Pagination & { parts: InventoryPart[]; counts: StockCounts };
+export type InventoryPage = Pagination & {
+  parts: InventoryPart[];
+  counts: StockCounts;
+  categories: Map<string, number>;
+  types: Map<string, number>;
+};
 type StockSource = 'manual' | 'checkout' | 'cancellation' | 'catalogue';
 
 export type InventoryChange = {
@@ -42,13 +49,6 @@ type StockUpdate = {
   mode: 'set' | 'adjust'; quantity: number; reason: string;
 };
 
-export const STOCK_FILTERS: Readonly<Record<StockFilter, string>> = {
-  all: 'All stock levels',
-  'in-stock': 'In stock',
-  low: 'Low stock',
-  empty: 'Out of stock',
-};
-
 const STALE_STOCK = 'Stock changed since you opened this page. Review the current quantity and try again.';
 const STOCK_CODE = /^[A-Z0-9][A-Z0-9_.\/-]{0,39}$/;
 const STAFF_ACCESS = "person.id = ? AND person.role = 'staff' AND person.status = 'active'";
@@ -67,11 +67,12 @@ function pageNumber(value: string | null) {
 }
 
 export function readInventoryFilters(params: URLSearchParams): InventoryFilters {
+  const { query, category, partType } = readFilters(params);
   const stock = params.get('stock');
   const sort = params.get('sort') ?? '';
   const part = (params.get('part') ?? '').trim().toUpperCase();
   return {
-    q: (params.get('q') ?? '').trim().slice(0, 100),
+    q: query, category, partType,
     stock: stock === 'in-stock' || stock === 'low' || stock === 'empty' ? stock : 'all',
     sort: Object.hasOwn(SORT_COLUMNS, sort) ? sort as InventoryFilters['sort'] : 'part',
     page: pageNumber(params.get('page')),
@@ -80,58 +81,68 @@ export function readInventoryFilters(params: URLSearchParams): InventoryFilters 
   };
 }
 
-export function inventoryUrl(filters: InventoryFilters, overrides: Partial<InventoryFilters> = {}): string {
-  const { q, stock, sort, page, part, historyPage } = { ...filters, ...overrides };
+export function inventoryUrl(
+  filters: InventoryFilters,
+  overrides: Partial<InventoryFilters> = {},
+  path: '/staff/inventory' | '/staff/inventory/new' | '/staff/inventory/delete' | '/staff/images' = INVENTORY_PATH,
+): string {
+  const { q, category, stock, sort, page, part, historyPage } = { ...filters, ...overrides };
+  const partType = overrides.partType ?? (category === filters.category ? filters.partType : '');
   const params = new URLSearchParams();
   if (q) params.set('q', q);
+  if (category) params.set('category', category);
+  if (partType) params.set('type', partType);
   if (stock !== 'all') params.set('stock', stock);
   if (sort !== 'part') params.set('sort', sort);
   if (page > 1) params.set('page', String(page));
   if (part) params.set('part', part);
   if (historyPage > 1) params.set('historyPage', String(historyPage));
   const search = params.toString();
-  return search ? INVENTORY_PATH + '?' + search : INVENTORY_PATH;
+  return search ? path + '?' + search : path;
 }
 
 const PART_COLUMNS = `p.part_number AS partNumber, p.description, p.stock, p.list_price_cents AS listPriceCents,
   photo.id AS imageId FROM parts p LEFT JOIN part_images photo ON photo.part_number = p.part_number`;
 
 function inventoryPart({ partNumber, description, stock, listPriceCents, imageId }: InventoryRow): InventoryPart {
-  return { partNumber, description, stock, listPriceCents, imageId, partType: classify(description).partType };
+  const { category, partType } = classify(description);
+  return { partNumber, description, stock, listPriceCents, imageId, category, partType };
 }
 
 export async function listInventory(db: Database, filters: InventoryFilters): Promise<InventoryPage> {
-  type Entry = Pagination & StockCounts & (InventoryRow | { partNumber: null });
-  const sort = SORT_COLUMNS[filters.sort];
+  // Read one ordered snapshot so the same classification rules apply to counts and rows.
+  const query = filters.q.toLowerCase();
   const { results } = await db.prepare(`
-    WITH options AS (
-      SELECT lower(?) AS query, ? AS level, CAST(? AS INTEGER) AS requested, CAST(? AS INTEGER) AS size
-    ), matching AS (
-      SELECT ${PART_COLUMNS} CROSS JOIN options
-      WHERE (query = '' OR instr(lower(p.part_number), query) > 0 OR instr(lower(description), query) > 0)
-        AND (level = 'all' OR (level = 'in-stock' AND stock > 0)
-          OR (level = 'low' AND stock BETWEEN 1 AND ${LOW_STOCK_MAX}) OR (level = 'empty' AND stock = 0))
-    ), counts AS (
-      SELECT count(*) AS \"all\", COALESCE(sum(stock > 0), 0) AS inStock,
-        COALESCE(sum(stock BETWEEN 1 AND ${LOW_STOCK_MAX}), 0) AS low, COALESCE(sum(stock = 0), 0) AS empty,
-        (SELECT count(*) FROM matching) AS total
-      FROM parts
-    ), computed AS (
-      SELECT counts.*, max(1, (total + size - 1) / size) AS pageCount,
-        min(requested, max(1, (total + size - 1) / size)) AS page
-      FROM counts, options
-    ), selected AS (
-      SELECT * FROM matching
-      ORDER BY (lower(partNumber) = (SELECT query FROM options)) DESC, ${sort}
-      LIMIT (SELECT size FROM options) OFFSET (SELECT (computed.page - 1) * options.size FROM computed, options)
-    )
-    SELECT ${PAGE_COLUMNS}, computed.\"all\", computed.inStock, computed.low, computed.empty, selected.*
-    FROM computed LEFT JOIN selected ON true
-    ORDER BY (lower(selected.partNumber) = (SELECT query FROM options)) DESC, ${sort}
-  `).bind(filters.q, filters.stock, filters.page, PARTS_PER_PAGE).all<Entry>();
-  const { total, pageCount, page, all, inStock, low, empty } = results[0];
-  const parts = results.flatMap(row => row.partNumber === null ? [] : [inventoryPart(row)]);
-  return { parts, total, pageCount, page, counts: { all, inStock, low, empty } };
+    SELECT ${PART_COLUMNS}
+    ORDER BY (lower(p.part_number) = ?) DESC, ${SORT_COLUMNS[filters.sort]}
+  `).bind(query).all<InventoryRow>();
+  const categories = new Map<string, number>();
+  const types = new Map<string, number>();
+  const counts = { all: 0, inStock: 0, low: 0, empty: 0 };
+  const matches: InventoryPart[] = [];
+  for (const row of results) {
+    const part = inventoryPart(row);
+    const { category, partType, stock } = part;
+    categories.set(category, (categories.get(category) ?? 0) + 1);
+    types.set(partType, (types.get(partType) ?? 0) + 1);
+    if ((filters.category && category !== filters.category) || (filters.partType && partType !== filters.partType)) continue;
+    if (query && !part.partNumber.toLowerCase().includes(query) && !part.description.toLowerCase().includes(query)) continue;
+
+    // Stock cards describe the current search before selecting a stock level.
+    const low = stock > 0 && stock <= LOW_STOCK_MAX;
+    counts.all++;
+    if (stock > 0) counts.inStock++;
+    else counts.empty++;
+    if (low) counts.low++;
+    if ((filters.stock === 'in-stock' && !stock) || (filters.stock === 'low' && !low) ||
+        (filters.stock === 'empty' && stock > 0)) continue;
+    matches.push(part);
+  }
+  const total = matches.length;
+  const pageCount = Math.max(1, Math.ceil(total / PARTS_PER_PAGE));
+  const page = Math.min(filters.page, pageCount);
+  const start = (page - 1) * PARTS_PER_PAGE;
+  return { parts: matches.slice(start, start + PARTS_PER_PAGE), total, pageCount, page, counts, categories, types };
 }
 
 // A cancellation, undo or replacement can bring the visible quantity back to

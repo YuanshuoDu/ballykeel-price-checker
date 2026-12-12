@@ -4,6 +4,7 @@ import { euros, h } from './html.js';
 import { icon } from './icons.js';
 import { LOW_STOCK_MAX } from './inventory.js';
 import { partImage } from './part-art.js';
+import { filterSelect, partFilters } from './part-filters.js';
 import type { Tier } from './pricing.js';
 import { searchLink, sorts, type CatalogueCounts, type Filters, type SearchPage, type TradePart } from './search.js';
 
@@ -50,27 +51,9 @@ function partCategories(filters: Filters, counts: CatalogueCounts): string {
   </nav>`;
 }
 
-function option(value: string, label: string, selected: string): string {
-  return `<option value="${h(value)}"${selected === value ? ' selected' : ''}>${h(label)}</option>`;
-}
-
-function filterSelect(name: string, label: string, selected: string, options: string[][]): string {
-  return `<div class="field">
-    <label for="${name}">${label}</label>
-    <select id="${name}" name="${name}">
-      ${options.map(([value, text]) => option(value, text, selected)).join('')}
-    </select>
-  </div>`;
-}
-
 function searchForm(filters: Filters, { counts, error }: SearchPage): string {
-  const { query, inStockOnly, onSaleOnly, view, sort, category, partType, make, scope, min, max } = filters;
-  const available = categories.filter(c => counts.categories.has(c) || c === category);
+  const { query, inStockOnly, onSaleOnly, view, sort, category, make, scope, min, max } = filters;
   const vehicles = [...makes, 'Unspecified'].filter(m => counts.makes.has(m) || m === make);
-  const typeGroups = available.map(c => {
-    const types = typesByCategory[c].filter(t => counts.types.has(t) || t === partType);
-    return types.length ? `<optgroup label="${h(c)}">${types.map(t => option(t, t, partType)).join('')}</optgroup>` : '';
-  }).join('');
   const price = (key: 'min' | 'max', label: string) => `<div class="field">
     <label for="${key}">${label} (€)</label>
     <input id="${key}" name="${key}" inputmode="decimal" maxlength="9" value="${h(filters[key])}"
@@ -97,14 +80,7 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
       ${view === 'grid' ? '<input type="hidden" name="view" value="grid">' : ''}
       <button type="button" class="filter-toggle" aria-expanded="true" aria-controls="filters" hidden>Filters and sorting</button>
       <div class="filter-drawer"><div class="search-filters" id="filters">
-        ${filterSelect('category', 'Category', category, [['', 'All categories'], ...available.map(c => [c, c])])}
-        <div class="field">
-          <label for="part-type">Part type</label>
-          <select id="part-type" name="type">
-            <option value="">All types</option>
-            ${typeGroups}
-          </select>
-        </div>
+        ${partFilters(filters, counts)}
         ${filterSelect('make', 'Vehicle make', make, [['', 'All makes'], ...vehicles.map(m => [m, m])])}
         ${filterSelect('scope', 'Search in', scope, [['all', 'All fields'], ['code', 'Part number'], ['description', 'Description']])}
         ${price('min', 'Min price')}
