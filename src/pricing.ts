@@ -1,7 +1,7 @@
 export const TIERS = ["Bronze", "Silver", "Gold"] as const;
 export type Tier = (typeof TIERS)[number];
 
-const discount: Record<Tier, number> = { Bronze: 10, Silver: 15, Gold: 20 };
+export const discount: Readonly<Record<Tier, number>> = { Bronze: 10, Silver: 15, Gold: 20 };
 
 export function isTier(value: string): value is Tier {
   return TIERS.some((tier) => tier === value);

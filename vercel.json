@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "regions": ["dub1"],
+  "functions": {
+    "api/portal.ts": { "includeFiles": "migrations/*.sql" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/portal" },
+    { "source": "/(login|logout|trade|staff)", "destination": "/api/portal" },
+    { "source": "/staff/:path*", "destination": "/api/portal" }
+  ]
+}

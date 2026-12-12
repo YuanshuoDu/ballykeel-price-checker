@@ -1,4 +1,5 @@
 import { CsvError, parse } from 'csv-parse/browser/esm/sync';
+import type { Database } from './database.js';
 
 export type Part = {
   partNumber: string;
@@ -24,11 +25,12 @@ export class CatalogueError extends Error {
 }
 
 export const MAX_CATALOGUE_BYTES = 128 * 1024;
+export const SEARCH_LIMIT = 30;
 const MAX_ROWS = 500;
 const PREVIEW_TTL_SECONDS = 15 * 60;
 const CSV_HEADERS = ['part_number', 'description', 'list_price', 'stock'] as const;
 
-type ParsedRow = { record: string[]; raw: string; info: { lines: number } };
+type ParsedRow = { record: string[]; info: { lines: number; empty_lines: number } };
 
 function readRows(source: string): ParsedRow[] {
   if (new TextEncoder().encode(source).length > MAX_CATALOGUE_BYTES) {
@@ -39,11 +41,13 @@ function readRows(source: string): ParsedRow[] {
     const records: unknown = parse(source.replace(/\r\n?/g, '\n'), {
       bom: true,
       trim: true,
-      raw: true,
       info: true,
+      skip_empty_lines: true,
+      // Read the header and one row past the limit so oversized files fail early.
+      to: MAX_ROWS + 2,
       relax_column_count: true,
     });
-    // The parser adds the raw and info fields when those two options are enabled.
+    // The sync parser's default type omits the metadata requested by info: true.
     return records as ParsedRow[];
   } catch (error) {
     if (error instanceof CsvError) {
@@ -62,6 +66,9 @@ function readPart(fields: string[]): Part | string {
   if (!description || description.length > 240) {
     return 'Enter a description between 1 and 240 characters.';
   }
+  if (description.includes('\0')) {
+    return 'Remove the null character from the description.';
+  }
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(priceText)) {
     return 'Enter a list price from 0 to 999999.99 with at most two decimal places.';
   }
@@ -79,26 +86,23 @@ function readPart(fields: string[]): Part | string {
 }
 
 export function parseCatalogue(source: string): CataloguePreview {
-  const records = readRows(source);
-  const headerRow = records.findIndex(({ raw }) => raw.trim() !== '');
-  const headers = records[headerRow]?.record.map((header) => header.trim().toLowerCase()) ?? [];
+  const [header, ...records] = readRows(source);
+  const headers = header?.record.map((value) => value.trim().toLowerCase()) ?? [];
   const columnOrder = CSV_HEADERS.map((header) => headers.indexOf(header));
   if (headers.length !== CSV_HEADERS.length || columnOrder.includes(-1)) {
     throw new CatalogueError('Use exactly these columns: part_number, description, list_price, stock.');
   }
+  if (records.length > MAX_ROWS) throw new CatalogueError('Use a CSV with no more than 500 data rows.');
 
   const parts = new Map<string, Part>();
   const issues: ImportIssue[] = [];
   let validRows = 0;
   let duplicateCount = 0;
-  let dataRows = 0;
-  let previousEnd = records[headerRow].info.lines;
-  for (const { record, raw, info } of records.slice(headerRow + 1)) {
-    const line = previousEnd + 1;
-    previousEnd = info.lines;
-    if (!raw.trim()) continue;
-    dataRows += 1;
-    if (dataRows > MAX_ROWS) throw new CatalogueError('Use a CSV with no more than 500 data rows.');
+  let previous = header.info;
+  for (const { record, info } of records) {
+    // The parser reports the end of each record and a running count of skipped lines.
+    const line = previous.lines + 1 + (info.empty_lines - previous.empty_lines);
+    previous = info;
 
     const part = record.length === CSV_HEADERS.length
       ? readPart(columnOrder.map((position) => record[position].trim()))
@@ -116,7 +120,7 @@ export function parseCatalogue(source: string): CataloguePreview {
   return { parts: [...parts.values()], issues, duplicateCount, validRows };
 }
 
-export async function searchCatalogue(db: D1Database, query: string): Promise<Part[]> {
+export async function searchCatalogue(db: Database, query: string): Promise<Part[]> {
   const needle = query.trim();
   if (!needle) return [];
   const { results } = await db.prepare(`
@@ -124,14 +128,14 @@ export async function searchCatalogue(db: D1Database, query: string): Promise<Pa
     FROM parts
     WHERE instr(lower(part_number), lower(?1)) > 0 OR instr(lower(description), lower(?1)) > 0
     ORDER BY (part_number = upper(?1)) DESC, part_number
-    LIMIT 30
+    LIMIT ${SEARCH_LIMIT + 1}
   `).bind(needle).all<Part>();
   return results;
 }
 
 type CatalogueStatus = { partCount: number; revision: number; undoAvailable: boolean };
 
-export async function getCatalogueStatus(db: D1Database): Promise<CatalogueStatus> {
+export async function getCatalogueStatus(db: Database): Promise<CatalogueStatus> {
   const state = await db.prepare(`
     SELECT (SELECT count(*) FROM parts) AS partCount, revision, undo_available AS undoAvailable
     FROM catalogue_state WHERE id = 1
@@ -140,7 +144,7 @@ export async function getCatalogueStatus(db: D1Database): Promise<CatalogueStatu
   return { ...state, undoAvailable: state.undoAvailable === 1 };
 }
 
-export async function createCataloguePreview(db: D1Database, actorId: string, parts: Part[]): Promise<string> {
+export async function createCataloguePreview(db: Database, actorId: string, parts: Part[]): Promise<string> {
   if (parts.length === 0) throw new CatalogueError('There are no valid parts to import.');
   const previewId = crypto.randomUUID();
   await db.batch([
@@ -154,7 +158,7 @@ export async function createCataloguePreview(db: D1Database, actorId: string, pa
 }
 
 export async function applyCatalogue(
-  db: D1Database,
+  db: Database,
   previewId: string,
   actorId: string,
 ): Promise<{ partCount: number }> {
@@ -199,7 +203,7 @@ export async function applyCatalogue(
   return { partCount: upsert.meta.changes };
 }
 
-export async function undoCatalogue(db: D1Database, expectedRevision: number): Promise<{ partCount: number }> {
+export async function undoCatalogue(db: Database, expectedRevision: number): Promise<{ partCount: number }> {
   const available = 'EXISTS (SELECT 1 FROM catalogue_state WHERE id = 1 AND revision = ? AND undo_available = 1)';
   const [remove, restore, , consume] = await db.batch([
     db.prepare(`

@@ -1,5 +1,6 @@
-import { authenticate, countLoginAttempt, endSession, equalToken, readSession, startSession } from "./auth";
-import type { Session } from "./auth";
+import { authenticate, countLoginAttempt, endSession, equalToken, readSession, startSession } from "./auth.js";
+import type { Session } from "./auth.js";
+import type { Database } from "./database.js";
 import {
   applyCatalogue,
   CatalogueError,
@@ -7,14 +8,15 @@ import {
   getCatalogueStatus,
   MAX_CATALOGUE_BYTES,
   parseCatalogue,
+  SEARCH_LIMIT,
   searchCatalogue,
   undoCatalogue,
-} from "./catalogue";
-import { isTier, tradePriceCents, type Tier } from "./pricing";
-import { errorView, loginView, previewView, staffView, tradeView } from "./views";
+} from "./catalogue.js";
+import { isTier, tradePriceCents, type Tier } from "./pricing.js";
+import { errorView, loginView, previewView, staffView, tradeView } from "./views.js";
 
 interface Env {
-  DB: D1Database;
+  DB: Database;
 }
 
 interface Customer {
@@ -106,7 +108,7 @@ function field(form: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-async function login(db: D1Database, request: Request): Promise<Response> {
+async function login(db: Database, request: Request): Promise<Response> {
   const form = await readForm(request, 4096);
   const email = field(form, "email").trim().toLowerCase();
   const password = field(form, "password");
@@ -114,19 +116,21 @@ async function login(db: D1Database, request: Request): Promise<Response> {
   if (!email || email.length > 254 || !password || password.length > 128) {
     return page(loginView({ demo: true, email: email.slice(0, 254), error: invalidMessage }), 401);
   }
-  if (!await countLoginAttempt(db, request)) {
+  const attempt = await countLoginAttempt(db, request);
+  if (!attempt.allowed) {
     const response = page(loginView({ demo: true, email, error: "Too many sign-in attempts. Try again in a few minutes." }), 429);
-    response.headers.set("Retry-After", "600");
+    response.headers.set("Retry-After", String(attempt.retryAfter));
     return response;
   }
 
   const user = await authenticate(db, email, password);
   if (!user) return page(loginView({ demo: true, email, error: invalidMessage }), 401);
-  return redirect(user.role === "staff" ? "/staff" : "/trade", await startSession(db, request, user.id));
+  const cookie = await startSession(db, request, user.id, attempt);
+  return redirect(user.role === "staff" ? "/staff" : "/trade", cookie);
 }
 
 async function staffDashboard(
-  db: D1Database,
+  db: Database,
   session: Session,
   options: { notice?: string; error?: string; status?: number } = {},
 ): Promise<Response> {
@@ -146,7 +150,7 @@ async function staffDashboard(
   }), options.status);
 }
 
-async function preview(db: D1Database, session: Session, form: FormData): Promise<Response> {
+async function preview(db: Database, session: Session, form: FormData): Promise<Response> {
   const file = form.get("catalogue");
   if (!(file instanceof File) || file.size === 0 || !file.name.toLowerCase().endsWith(".csv")) {
     throw new CatalogueError("Choose a non-empty .csv file.");
@@ -176,7 +180,7 @@ async function preview(db: D1Database, session: Session, form: FormData): Promis
 }
 
 async function staffAction(
-  db: D1Database,
+  db: Database,
   session: Session,
   pathname: string,
   form: FormData,
@@ -195,12 +199,21 @@ async function staffAction(
       return redirect("/staff?notice=restored");
     }
 
+    if (!customerId) throw new RequestError(404, "The trade account could not be found.");
     const tier = field(form, "tier");
-    if (!isTier(tier)) throw new RequestError(400, "Select Bronze, Silver or Gold.");
+    const previousTier = field(form, "previousTier");
+    if (!isTier(tier) || !isTier(previousTier)) {
+      throw new RequestError(400, "Open the staff dashboard and select a valid price level.");
+    }
     const result = await db.prepare(
-      "UPDATE users SET tier = ? WHERE id = ? AND role = 'trade'",
-    ).bind(tier, customerId).run();
-    if (!result.meta.changes) throw new RequestError(404, "The trade account could not be found.");
+      "UPDATE users SET tier = ? WHERE id = ? AND role = 'trade' AND tier = ?",
+    ).bind(tier, customerId, previousTier).run();
+    if (!result.meta.changes) {
+      return staffDashboard(db, session, {
+        status: 409,
+        error: "The account changed since you opened this page. Check its current price level and try again.",
+      });
+    }
     return redirect("/staff?notice=tier");
   } catch (error) {
     if (!(error instanceof CatalogueError)) throw error;
@@ -211,7 +224,7 @@ async function staffAction(
   }
 }
 
-async function route(request: Request, db: D1Database, url: URL): Promise<Response> {
+async function route(request: Request, db: Database, url: URL): Promise<Response> {
   const { pathname, searchParams } = url;
   const { method } = request;
 
@@ -262,7 +275,8 @@ async function route(request: Request, db: D1Database, url: URL): Promise<Respon
     tier,
     csrf: session.csrf,
     query,
-    results: matches.map((part) => ({
+    hasMore: matches.length > SEARCH_LIMIT,
+    results: matches.slice(0, SEARCH_LIMIT).map((part) => ({
       partNumber: part.partNumber,
       description: part.description,
       priceCents: tradePriceCents(part.listPriceCents, tier),
@@ -293,4 +307,4 @@ export default {
       }), 500);
     }
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<{ DB: D1Database }>;

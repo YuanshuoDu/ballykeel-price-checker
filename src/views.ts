@@ -1,5 +1,5 @@
-import type { CataloguePreview } from './catalogue';
-import { TIERS, type Tier } from './pricing';
+import type { CataloguePreview } from './catalogue.js';
+import { discount, TIERS, type Tier } from './pricing.js';
 
 type SignedIn = { name: string; csrf: string };
 type TradeResult = {
@@ -84,7 +84,7 @@ export function loginView({
       <section class="panel login-panel" aria-labelledby="login-title">
         <div>
           <h2 id="login-title">Sign in</h2>
-          <p class="muted">Use your Ballykeel account details.</p>
+          <p class="muted">${demo ? 'Find the demo logins in the project README.' : 'Use your Ballykeel account details.'}</p>
         </div>
         ${error ? feedback(error, 'error') : ''}
         <form class="stack" action="/login" method="post">
@@ -108,11 +108,12 @@ export function tradeView({
   csrf,
   query,
   results,
-}: SignedIn & { tier: Tier; query: string; results: readonly TradeResult[] }): string {
+  hasMore,
+}: SignedIn & { tier: Tier; query: string; results: readonly TradeResult[]; hasMore?: boolean }): string {
   const searchResults = results.length ? `
     <div class="results-heading">
       <h2 id="results-title">Search results</h2>
-      <p class="muted">${results.length === 30 ? 'Showing the first 30 matches' : `${results.length} ${results.length === 1 ? 'match' : 'matches'}`}</p>
+      <p class="muted">${hasMore ? `Showing the first ${results.length} matches. Refine your search to see other parts.` : `${results.length} ${results.length === 1 ? 'match' : 'matches'}`}</p>
     </div>
     <ul class="part-list">
       ${results.map((part) => `<li class="part-row">
@@ -136,7 +137,7 @@ export function tradeView({
     <div class="page-heading heading-with-detail">
       <div>
         <h1>Trade price checker</h1>
-        <p>Find parts and check prices for ${h(name)}.</p>
+        <p>Prices include the ${h(tier)} discount for ${h(name)} and exclude VAT.</p>
       </div>
       <div class="account-tier">
         <span>Price level</span>
@@ -147,7 +148,7 @@ export function tradeView({
       <form class="search-form" action="/trade" method="get" role="search">
         <div class="field">
           <label for="parts-search">Part number or description</label>
-          <input id="parts-search" name="q" type="search" value="${h(query)}" placeholder="e.g. BRK-1042 or brake pads" maxlength="100" required>
+          <input id="parts-search" name="q" type="search" value="${h(query)}" placeholder="e.g. BRK-1042 or brake pads" maxlength="100" enterkeyhint="search" required>
         </div>
         <button class="button button-primary" type="submit">Search</button>
       </form>
@@ -191,26 +192,34 @@ export function staffView({
           ${csrfField(csrf)}
           <div class="field">
             <label for="catalogue">Catalogue CSV</label>
-            <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" aria-describedby="catalogue-columns" required>
-            <div class="help" id="catalogue-columns">Columns <code>part_number</code>, <code>description</code>, <code>list_price</code>, <code>stock</code></div>
+            <div class="file-picker">
+              <span aria-hidden="true">Choose file</span>
+              <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" aria-describedby="catalogue-columns" required>
+              <span class="file-empty" aria-hidden="true">No file selected</span>
+            </div>
+            <div class="help" id="catalogue-columns">
+              UTF-8 CSV · Up to 500 rows and 128 KB<br>
+              Columns <code>part_number</code>, <code>description</code>, <code>list_price</code>, <code>stock</code>
+            </div>
           </div>
           <button class="button button-primary" type="submit">Preview upload</button>
         </form>
-        ${canUndo && catalogueRevision !== undefined ? `<form class="undo-form" action="/staff/undo" method="post">
-          ${csrfField(csrf)}
-          <input type="hidden" name="revision" value="${h(catalogueRevision)}">
-          <div>
-            <p class="muted">Restore the catalogue from before the latest upload.</p>
-            <button type="submit" class="button button-secondary">Undo last upload</button>
-          </div>
-        </form>` : ''}
+        ${canUndo && catalogueRevision !== undefined ? `<details class="undo">
+          <summary>Undo last upload</summary>
+          <form action="/staff/undo" method="post">
+            ${csrfField(csrf)}
+            <input type="hidden" name="revision" value="${h(catalogueRevision)}">
+            <p id="undo-effect">This removes parts added by the last upload and restores previous descriptions, prices and stock. You cannot redo this action.</p>
+            <button type="submit" class="button button-secondary" aria-describedby="undo-effect">Confirm undo</button>
+          </form>
+        </details>` : ''}
       </section>
       <section class="panel staff-panel" aria-labelledby="customers-title">
         <div class="section-heading">
           <h2 id="customers-title">Trade accounts</h2>
           <span class="count">${h(customers.length)} ${customers.length === 1 ? 'account' : 'accounts'}</span>
         </div>
-        <p class="muted">Bronze 10% · Silver 15% · Gold 20% off list price.</p>
+        <p class="muted">${TIERS.map((tier) => `${tier} ${discount[tier]}%`).join(' · ')} off list price.</p>
         ${customers.length ? `<ul class="customer-list">
           ${customers.map((customer) => `
             <li class="customer-row">
@@ -220,6 +229,7 @@ export function staffView({
               </div>
               <form class="tier-form" action="/staff/customers/${h(encodeURIComponent(customer.id))}/tier" method="post">
                 ${csrfField(csrf)}
+                <input type="hidden" name="previousTier" value="${h(customer.tier)}">
                 <label class="sr-only" for="tier-${h(encodeURIComponent(customer.id))}">Price level for ${h(customer.name)}</label>
                 <select id="tier-${h(encodeURIComponent(customer.id))}" name="tier">
                   ${TIERS.map((tier) => `<option value="${tier}"${customer.tier === tier ? ' selected' : ''}>${tier}</option>`).join('')}
@@ -240,37 +250,40 @@ export function previewView({
   preview,
   filename,
 }: SignedIn & { previewId: string; preview: CataloguePreview; filename?: string }): string {
-  const sampleParts = preview.parts.slice(0, 10);
   return page('Review catalogue upload', `
     <div class="page-heading">
       <a class="back-link" href="/staff">← Staff dashboard</a>
       <h1>Review catalogue upload</h1>
       ${filename ? `<p class="filename">${h(filename)}</p>` : ''}
     </div>
-    <div class="preview-summary" aria-label="Upload summary">
-      <div><strong>${h(preview.parts.length)}</strong><span>Parts to apply</span></div>
-      <div><strong>${h(preview.issues.length)}</strong><span>Rows skipped</span></div>
-      <div><strong>${h(preview.duplicateCount)}</strong><span>Duplicate rows</span></div>
-    </div>
-    <p class="preview-policy">Parts with the same number are updated. The last valid row for each part number is used. Parts absent from the file stay in the catalogue.</p>
+    <dl class="preview-summary" aria-label="Upload summary">
+      <div><dt>Parts to apply</dt><dd>${h(preview.parts.length)}</dd></div>
+      <div${preview.issues.length ? ' class="needs-review"' : ''}><dt>Rows skipped</dt><dd>${h(preview.issues.length)}</dd></div>
+      <div${preview.duplicateCount ? ' class="needs-review"' : ''}><dt>Duplicate rows</dt><dd>${h(preview.duplicateCount)}</dd></div>
+    </dl>
+    ${preview.parts.length ? `<p class="preview-policy">Matching part numbers will be updated. Other parts stay in the catalogue.${preview.duplicateCount ? ' For each duplicate, the last valid row wins.' : ''}</p>` : ''}
     ${preview.issues.length ? `
       <section class="panel preview-panel" aria-labelledby="rejections-title">
         <h2 id="rejections-title">Rows skipped</h2>
-        <ul class="issue-list" ${preview.issues.length > 10 ? 'tabindex="0" aria-label="Skipped rows and reasons"' : ''}>
+        <ul class="issue-list" tabindex="0" aria-label="Skipped rows and reasons">
           ${preview.issues.map((issue) => `<li><strong>Line ${h(issue.line)}</strong><span>${h(issue.message)}</span></li>`).join('')}
         </ul>
       </section>` : ''}
-    ${sampleParts.length ? `
+    ${preview.parts.length ? `
       <section class="panel preview-panel" aria-labelledby="preview-title">
         <div class="section-heading">
           <h2 id="preview-title">Parts preview</h2>
-          ${preview.parts.length > sampleParts.length ? `<span class="muted">Showing ${h(sampleParts.length)} of ${h(preview.parts.length)}</span>` : ''}
+          <span class="muted">Preview expires in 15 minutes</span>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Part number</th><th scope="col">Description</th><th scope="col">List price <span class="table-extra">ex VAT</span></th><th scope="col">Stock</th></tr></thead>
-            <tbody>${sampleParts.map((part) => `
-              <tr><th scope="row"><span class="part-code">${h(part.partNumber)}</span></th><td>${h(part.description)}</td><td class="price-cell">${euros(part.listPriceCents)}</td><td class="price-cell">${h(part.stock)}</td></tr>`).join('')}
+        <div class="table-wrap" role="region" aria-labelledby="preview-title" tabindex="0">
+          <table aria-label="Parts to apply">
+            <thead><tr><th scope="col">Part</th><th scope="col">List price <span class="table-extra">ex VAT</span></th><th scope="col">Stock</th></tr></thead>
+            <tbody>${preview.parts.map((part) => `
+              <tr>
+                <th scope="row"><span class="part-code">${h(part.partNumber)}</span>${h(part.description)}</th>
+                <td>${euros(part.listPriceCents)}</td>
+                <td>${h(part.stock)}</td>
+              </tr>`).join('')}
             </tbody>
           </table>
         </div>

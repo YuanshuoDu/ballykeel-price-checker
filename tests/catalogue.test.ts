@@ -75,4 +75,26 @@ describe('parseCatalogue', () => {
     expect(() => parseCatalogue(HEADER + '\n' + 'BRK-1042,Brake pads,2.10,5\n'.repeat(501)))
       .toThrow('no more than 500 data rows');
   });
+
+  it('keeps the first physical line of a rejected multiline record after blank lines', () => {
+    const preview = parseCatalogue([
+      '', '  ', HEADER, '\t', '', 'A,"Broken', 'price",,3', '', 'B,No stock,1,-1',
+    ].join('\r\n'));
+    expect(preview.issues.map(({ line }) => line)).toEqual([6, 9]);
+  });
+
+  it('counts data rows only and stops parsing as soon as the limit is exceeded', () => {
+    const full = HEADER + '\n' + '\n'.repeat(5000) + 'A,Filter,2,1\n'.repeat(500);
+    expect(parseCatalogue(full).validRows).toBe(500);
+    expect(() => parseCatalogue(full + 'X,Extra,2,1\n"unclosed'))
+      .toThrow('no more than 500 data rows');
+  });
+
+  it('rejects a null character before SQLite can truncate a replacement description', () => {
+    const preview = parseCatalogue(HEADER + '\nA,Oil filter,8,2\nA,Air\0 filter,4,0');
+    expect(preview.issues).toEqual([{ line: 3, message: expect.stringContaining('null character') }]);
+    expect(preview.parts).toEqual([
+      { partNumber: 'A', description: 'Oil filter', listPriceCents: 800, stock: 2 },
+    ]);
+  });
 });

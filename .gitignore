@@ -7,3 +7,4 @@ coverage/
 .env*
 .dev.vars*
 *.local.jsonc
+.vercel/

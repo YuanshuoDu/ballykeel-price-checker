@@ -1,4 +1,5 @@
-import type { Tier } from "./pricing";
+import type { Tier } from "./pricing.js";
+import type { Database } from "./database.js";
 
 interface Identity {
   id: string;
@@ -16,7 +17,7 @@ export interface Session {
   csrf: string;
 }
 
-type Credential = User & { password_salt: string; password_hash: string };
+type Credential = Pick<User, "id" | "role"> & { password_salt: string; password_hash: string };
 
 const COOKIE = "ballykeel_session";
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -63,15 +64,15 @@ async function verifyPassword(password: string, salt: string, expected: string):
   return equalToken(hex(new Uint8Array(bits)), expected);
 }
 
-export async function authenticate(db: D1Database, email: string, password: string): Promise<User | null> {
+export async function authenticate(db: Database, email: string, password: string): Promise<Pick<User, "id" | "role"> | null> {
   const user = await db.prepare(
-    "SELECT id, name, role, tier, password_salt, password_hash FROM users WHERE email = ?",
+    "SELECT id, role, password_salt, password_hash FROM users WHERE email = ?",
   ).bind(email).first<Credential>();
   const valid = await verifyPassword(password, user?.password_salt ?? fakeSalt, user?.password_hash ?? fakeHash);
-  return valid && user ? user : null;
+  return valid && user ? { id: user.id, role: user.role } : null;
 }
 
-export async function countLoginAttempt(db: D1Database, request: Request): Promise<boolean> {
+export async function countLoginAttempt(db: Database, request: Request) {
   const address = request.headers.get("CF-Connecting-IP") ?? "local";
   const key = await hash("login:" + address);
   const windowStart = Math.floor(nowSeconds() / LOGIN_WINDOW_SECONDS) * LOGIN_WINDOW_SECONDS;
@@ -86,7 +87,12 @@ export async function countLoginAttempt(db: D1Database, request: Request): Promi
     `).bind(key, windowStart, LOGIN_LIMIT),
     db.prepare("DELETE FROM login_attempts WHERE window_start < ?").bind(windowStart - LOGIN_WINDOW_SECONDS),
   ]);
-  return result.results.length === 1;
+  return {
+    allowed: result.results.length === 1,
+    key,
+    windowStart,
+    retryAfter: Math.max(1, windowStart + LOGIN_WINDOW_SECONDS - nowSeconds()),
+  };
 }
 
 function cookieHeader(request: Request, token: string, maxAge: number): string {
@@ -94,12 +100,24 @@ function cookieHeader(request: Request, token: string, maxAge: number): string {
   return `${COOKIE}=${token}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure}`;
 }
 
-export async function startSession(db: D1Database, request: Request, userId: string): Promise<string> {
+export async function startSession(
+  db: Database,
+  request: Request,
+  userId: string,
+  attempt: { key: string; windowStart: number },
+): Promise<string> {
   const token = randomToken(32);
   const tokenHash = await hash(token);
   const now = nowSeconds();
+  const previous = await cookieHash(request);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(previous),
+    // Only failed attempts should consume the shared network's allowance.
+    db.prepare(`
+      UPDATE login_attempts SET attempts = attempts - 1
+      WHERE key = ? AND window_start = ? AND attempts > 0
+    `).bind(attempt.key, attempt.windowStart),
     db.prepare(
       "INSERT INTO sessions (token_hash, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)",
     ).bind(tokenHash, userId, randomToken(24), now + SESSION_SECONDS),
@@ -107,13 +125,18 @@ export async function startSession(db: D1Database, request: Request, userId: str
   return cookieHeader(request, token, SESSION_SECONDS);
 }
 
-export async function readSession(db: D1Database, request: Request): Promise<Session | null> {
+async function cookieHash(request: Request): Promise<string | null> {
   const rawCookie = request.headers.get("Cookie") ?? "";
   const token = rawCookie.split(";").map((part) => part.trim())
     .find((part) => part.startsWith(COOKIE + "="))?.slice(COOKIE.length + 1);
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
 
-  const tokenHash = await hash(token);
+  return hash(token);
+}
+
+export async function readSession(db: Database, request: Request): Promise<Session | null> {
+  const tokenHash = await cookieHash(request);
+  if (!tokenHash) return null;
   const record = await db.prepare(`
     SELECT users.id, users.name, users.role, users.tier, sessions.csrf
     FROM sessions JOIN users ON sessions.user_id = users.id
@@ -124,7 +147,7 @@ export async function readSession(db: D1Database, request: Request): Promise<Ses
   return { user, csrf, tokenHash };
 }
 
-export async function endSession(db: D1Database, request: Request, session: Session): Promise<string> {
+export async function endSession(db: Database, request: Request, session: Session): Promise<string> {
   await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(session.tokenHash).run();
   return cookieHeader(request, "", 0);
 }
