@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>fuel filter illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(13 150 100)"><ellipse cx="150" cy="157" rx="53" ry="18" fill="url(#metal)"/><rect x="97" y="47" width="106" height="111" rx="4" fill="url(#metal)"/><ellipse cx="150" cy="49" rx="54" ry="23" fill="url(#metal)" stroke="#263e40" stroke-width="2"/><ellipse cx="150" cy="49" rx="45" ry="17" fill="url(#silver)" stroke="#19383a" stroke-width="5"/><ellipse cx="182.0" cy="49.0" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="172.6" cy="57.5" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="150.0" cy="61.0" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="127.4" cy="57.5" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="118.0" cy="49.0" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="127.4" cy="40.5" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="150.0" cy="37.0" rx="4.8" ry="2.4" fill="#203539"/>
+<ellipse cx="172.6" cy="40.5" rx="4.8" ry="2.4" fill="#203539"/><ellipse cx="150" cy="49" rx="15" ry="8" fill="#1f3939" stroke="#faffff" stroke-width="3"/><path d="M99 62q50 29 102 0" fill="none" stroke="#203539" stroke-width="4"/><path d="M105 85Q150 105 196 85V134Q150 153 105 134Z" fill="#e7efec"/><path d="M105 100q42 19 91 0v9q-49 19-91 0Z" fill="#1b4341"/><path d="M117 117l-5 9 23 5 5-9z" fill="#7bc34e"/><path d="M148 124l34-3m-34 10l21-2" fill="none" stroke="#688985" stroke-width="3"/><path d="M100 151q57 25 101 0" fill="none" stroke="#173632" stroke-width="3"/></g>
+</svg>

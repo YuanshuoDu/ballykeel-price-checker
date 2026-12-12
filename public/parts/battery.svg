@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>battery illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="green"><stop offset="0" stop-color="#104b3e"/><stop offset="0.25" stop-color="#29a174"/><stop offset="0.5" stop-color="#16715c"/><stop offset="0.75" stop-color="#1d7f64"/><stop offset="1" stop-color="#0e473a"/></linearGradient>
+<linearGradient id="amber"><stop offset="0" stop-color="#a55021"/><stop offset="0.25" stop-color="#ffb956"/><stop offset="0.5" stop-color="#ed8637"/><stop offset="0.75" stop-color="#ffab49"/><stop offset="1" stop-color="#b45823"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<path d="M55 56l136-19 58 22v89l-53 30-141-19z" fill="url(#dark)"/><path d="M196 82l53-23v89l-53 30z" fill="#132528"/><path d="M52 56l49-26 146 16 6 14-58 27L52 70z" fill="#203638"/><path d="M52 54l48-29 153 18-58 28z" fill="url(#dark)" stroke="#3d5253" stroke-width="2"/><path d="M52 54l143 17 58-28v15l-58 28-143-17Z" fill="url(#green)"/><path d="M62 88l124 15v55L62 142z" fill="#f1f5ea"/><path d="M62 88l124 15v10L62 98z" fill="#a8e865"/><path d="M77 106l22 4-6 11h10l-23 15 6-12-14-2z" fill="#176248"/><path d="M117 119l55 7m-55 5 30 4" fill="none" stroke="#28494a" stroke-width="6"/><path d="M204 90v64" fill="none" stroke="#344a4e" stroke-width="3"/>
+<path d="M213 86v64" fill="none" stroke="#344a4e" stroke-width="3"/>
+<path d="M222 82v64" fill="none" stroke="#344a4e" stroke-width="3"/>
+<path d="M231 78v64" fill="none" stroke="#344a4e" stroke-width="3"/>
+<path d="M240 74v64" fill="none" stroke="#344a4e" stroke-width="3"/><path d="M111 45v-20l76 10v19" fill="none" stroke="#0f2528" stroke-width="8"/><rect x="82" y="35" width="24" height="16" rx="3" fill="url(#metal)"/><ellipse cx="94" cy="35" rx="12" ry="5" fill="url(#silver)"/><rect x="204" y="46" width="24" height="16" rx="3" fill="url(#amber)"/><ellipse cx="216" cy="46" rx="12" ry="5" fill="url(#silver)"/><path d="M167 53h15m-7-7v14" fill="none" stroke="#e6efe7" stroke-width="3"/><path d="M112 48l15 2" fill="none" stroke="#e6efe7" stroke-width="3"/>
+</svg>

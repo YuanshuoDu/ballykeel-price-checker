@@ -71,7 +71,7 @@ export function evaluateCoupon(
   if (subtotalCents < coupon.minCents) {
     return {
       discountCents: 0,
-      reason: `Spend at least ${euros(coupon.minCents)} ex VAT after trade pricing to use this coupon.`,
+      reason: `Spend at least ${euros(coupon.minCents)} ex VAT after trade pricing and part discounts to use this coupon.`,
     };
   }
   // Split whole euros from remaining cents before multiplying to keep the arithmetic exact.

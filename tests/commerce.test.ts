@@ -8,6 +8,7 @@ import {
   cartCount, changeCart, checkout, getCart, getOrder, listOrders, quoteCart, setCoupon, updateOrder,
 } from '../src/commerce';
 import { createCoupon, listCoupons, setCouponActive } from '../src/coupons';
+import { saveDiscount, setDiscountActive } from '../src/discounts';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
 
@@ -25,7 +26,8 @@ describe('trade ordering', () => {
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
     for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
-      '0007_addresses', '0008_coupons', '0009_checkout', '0010_inventory']) {
+      '0007_addresses', '0008_coupons', '0009_checkout', '0010_inventory',
+      '0011_discounts', '0012_images', '0013_sale_prices']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
@@ -71,6 +73,71 @@ describe('trade ordering', () => {
       },
     };
   }
+
+  function offer(percent = 20, expectedVersion = 0, partNumber = pads) {
+    return saveDiscount(db, staff, { partNumber, percent, expectedVersion, startsAt: null, endsAt: null });
+  }
+
+  it('rounds each discounted unit before quantity and records both savings even after the rule changes', async () => {
+    // €9.95 list → €8.96 Bronze → €7.17 on sale. Three units then qualify for SAVE10.
+    await offer(20, 0, filter);
+    await changeCart(db, harbour, filter, 'add', 3);
+    await changeCart(db, harbour, pads, 'add', 1);
+    await setCoupon(db, harbour, 'SAVE10');
+    const expected = {
+      listTotalCents: 8185, tradeSubtotalCents: 7368, partsSubtotalCents: 6831,
+      couponDiscountCents: 683, totalCents: 6148, itemCount: 4,
+    };
+    expect(await getCart(db, harbour)).toMatchObject(expected);
+    const quote = await quoteCart(db, harbour);
+    expect(quote).toMatchObject(expected);
+    const id = await checkout(db, harbour, quote.quoteToken);
+    await offer(35, 1, filter);
+    for (const actor of [harbour, staff]) {
+      const receipt = await getOrder(db, actor, id);
+      expect(receipt).toMatchObject(expected);
+      expect(receipt?.items).toMatchObject([
+        { partNumber: pads, salePercent: null, unitPriceCents: 4680 },
+        { partNumber: filter, salePercent: 20, tradeUnitCents: 896, unitPriceCents: 717, lineTotalCents: 2151 },
+      ]);
+    }
+    expect(await checkout(db, harbour, quote.quoteToken)).toBe(id);
+    expect(stock(filter)).toBe(137);
+  });
+
+  it('uses the post-sale subtotal for minimum spend and blocks stale coupon selections', async () => {
+    await changeCart(db, harbour, pads, 'add');
+    await setCoupon(db, harbour, 'GARAGE5');
+    const old = await quoteCart(db, harbour);
+    await offer();
+    expect(await getCart(db, harbour)).toMatchObject({
+      tradeSubtotalCents: 4680, partsSubtotalCents: 3744, couponDiscountCents: 0, canCheckout: false,
+    });
+    await expect(setCoupon(db, harbour, 'GARAGE5')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(quoteCart(db, harbour)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(checkout(db, harbour, old.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    await setCoupon(db, harbour, 'SAVE10');
+    expect(await getCart(db, harbour)).toMatchObject({ totalCents: 3370, canCheckout: true });
+    expect(movements()).toEqual([]);
+  });
+
+  it('guards the final insert against an expired, replaced or paused-and-resumed sale', async () => {
+    await offer();
+    await changeCart(db, harbour, pads, 'add', 2);
+    const first = await quoteCart(db, harbour);
+    await setDiscountActive(db, staff, pads, 1, false);
+    await setDiscountActive(db, staff, pads, 2, true);
+    await expect(checkout(db, harbour, first.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    const second = await quoteCart(db, harbour);
+    await expect(checkout(beforeBatch(() => offer(30, 3)), harbour, second.quoteToken))
+      .rejects.toMatchObject({ code: 'conflict' });
+    const third = await quoteCart(db, harbour);
+    const expired = beforeBatch(async () => sqlite.exec("UPDATE part_discounts SET ends_at = unixepoch()"));
+    await expect(checkout(expired, harbour, third.quoteToken)).rejects.toMatchObject({ code: 'conflict' });
+    expect(await getCart(db, harbour)).toMatchObject({ itemCount: 2, totalCents: 9360 });
+    expect(orderCount()).toBe(0);
+    expect(movements()).toEqual([]);
+  });
 
   it('keeps carts separate, re-prices by tier, and allows unavailable items to be removed', async () => {
     await changeCart(db, harbour, ' brk-1042 ', 'add', 2);

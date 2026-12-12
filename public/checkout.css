@@ -1,16 +1,26 @@
-/* Keep all six staff destinations visible at narrow widths. */
+/* Keep the staff navigation readable alongside the session controls. */
+.staff-nav { gap: 16px; }
+.staff-nav a { font-size: .88rem; gap: 5px; }
 @media (max-width: 1190px) {
   .masthead-inner:has(.staff-nav) { flex-wrap: wrap; gap: 0 12px; padding-top: 10px; }
   .staff-nav { width: 100%; order: 1; margin-top: 5px; gap: 10px; justify-content: space-between; }
 }
-@media (max-width: 560px) {
-  .staff-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 6px; }
+@media (max-width: 800px) {
+  .staff-nav .icon { display: none; }
+}
+@media (max-width: 580px) {
+  .staff-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 6px; }
   .staff-nav a { justify-content: center; min-height: 38px; font-size: .82rem; padding-block: 4px; }
+  .staff-nav a:last-child { grid-column: span 2; }
+}
+@media (max-width: 370px) {
+  .staff-nav a { font-size: .73rem; }
 }
 
 .cart-main { display: grid; gap: 18px; min-width: 0; }
 .cart-layout { grid-template-columns: minmax(0, 1fr) minmax(310px, 33%); }
 .line-name .available-units { color: var(--green); }
+.line-name .line-sale { color: var(--green-deep); background: #e6f4df; padding: 2px 6px; border-radius: 6px; }
 .price-breakdown { font-variant-numeric: tabular-nums; }
 .price-breakdown dl { margin: 0 0 15px; font-size: .91rem; }
 .price-breakdown dl div { display: flex; justify-content: space-between; gap: 10px; margin-block: 9px; }

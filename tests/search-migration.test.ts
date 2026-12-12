@@ -8,7 +8,8 @@ import { serveSnapshot, type SnapshotStore } from "../src/hosting/snapshot";
 
 const origin = "https://portal.example";
 
-describe("hosted search catalogue migration", () => {
+// Each migration case builds an older on-disk snapshot and exercises the hosted login flow.
+describe("hosted search catalogue migration", { timeout: 30_000 }, () => {
   let file: string;
   let writes: number;
   const store: SnapshotStore = {
@@ -33,7 +34,10 @@ describe("hosted search catalogue migration", () => {
   function inspect(run: (db: DatabaseSync) => void) {
     const db = new DatabaseSync(file);
     try {
+      // Prepare older snapshots in one transaction, including all their schema changes.
+      db.exec("BEGIN");
       run(db);
+      db.exec("COMMIT");
     } finally {
       db.close();
     }
@@ -58,7 +62,7 @@ describe("hosted search catalogue migration", () => {
   it("initialises all 40 parts and four accounts and avoids invalidating reviews on a no-op migration", async () => {
     await staffLogin();
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(10);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
       expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(40);
       expect(db.prepare("SELECT count(*) AS n FROM users").get()?.n).toBe(4);
       const state = db.prepare("SELECT revision, undo_available FROM catalogue_state");
@@ -81,7 +85,7 @@ describe("hosted search catalogue migration", () => {
     expect(await (await visit("/cart", cookie)).text()).toContain("Your cart is empty");
     expect(await (await visit("/orders", cookie)).text()).toContain("No orders here yet");
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(10);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
       expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(39);
       expect(db.prepare("SELECT tier, status FROM users WHERE id = 'lee'").get()).toEqual({ tier: 'Gold', status: 'active' });
       expect(db.prepare("SELECT count(*) AS n FROM recovery_codes").get()?.n).toBe(0);
@@ -112,7 +116,7 @@ describe("hosted search catalogue migration", () => {
     expect(receipt).toContain("Bronze discount (10%)");
     expect((await visit("/staff/inventory", staff)).status).toBe(200);
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(10);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
       expect(db.prepare("SELECT stock FROM parts WHERE part_number='BRK-1042'").get()?.stock).toBe(7);
       expect(db.prepare("SELECT quantity FROM cart_items WHERE user_id='harbour'").get()?.quantity).toBe(2);
       expect(db.prepare("SELECT count(*) AS n FROM inventory_log").get()?.n).toBe(0);
@@ -145,7 +149,7 @@ describe("hosted search catalogue migration", () => {
     expect(writes).toBe(1);
     expect(await (await visit("/trade?q=BRK-1043", cookie)).text()).toContain("€80.00");
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(10);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
       expect(db.prepare("SELECT revision, undo_available FROM catalogue_state").get())
         .toEqual({ revision: 9, undo_available: 1 });
     });

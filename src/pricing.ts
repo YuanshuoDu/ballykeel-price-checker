@@ -8,6 +8,11 @@ export function isTier(value: string): value is Tier {
 }
 
 export function tradePriceCents(listPriceCents: number, tier: Tier): number {
+  return salePriceCents(listPriceCents, discount[tier]);
+}
+
+// Each unit is rounded at the tier price first and again at the sale price.
+export function salePriceCents(tradeCents: number, percent: number): number {
   // Integer arithmetic. Round to the nearest cent, with half cents rounded up.
-  return Math.floor((listPriceCents * (100 - discount[tier]) + 50) / 100);
+  return Math.floor((tradeCents * (100 - percent) + 50) / 100);
 }

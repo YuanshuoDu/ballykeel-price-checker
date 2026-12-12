@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>plug illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(45 150 100)"><rect x="141" y="9" width="18" height="26" rx="6" fill="url(#metal)"/><rect x="134" y="23" width="32" height="63" rx="7" fill="url(#silver)"/><rect x="132" y="28" width="36" height="6" rx="3" fill="#f3f8f6"/>
+<rect x="132" y="36" width="36" height="6" rx="3" fill="#f3f8f6"/>
+<rect x="132" y="44" width="36" height="6" rx="3" fill="#f3f8f6"/>
+<rect x="132" y="52" width="36" height="6" rx="3" fill="#f3f8f6"/>
+<rect x="132" y="60" width="36" height="6" rx="3" fill="#f3f8f6"/><path d="M138 72h24m-24 6h24" fill="none" stroke="#38836b" stroke-width="3"/><path d="M120 88l12-5h36l12 5v27l-10 7h-40l-10-7z" fill="url(#metal)" stroke="#657879" stroke-width="2"/><path d="M133 89h30v28h-30z" fill="#c8d6d7"/><rect x="118" y="117" width="64" height="8" rx="2" fill="url(#dark)"/><rect x="129" y="125" width="42" height="45" rx="2" fill="url(#metal)"/><path d="M129 130l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 135l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 140l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 145l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 150l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 155l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 160l42-3" fill="none" stroke="#667579" stroke-width="3"/>
+<path d="M129 165l42-3" fill="none" stroke="#667579" stroke-width="3"/><rect x="145" y="169" width="10" height="10" rx="2" fill="url(#dark)"/><path d="M167 167v19h-18" fill="none" stroke="url(#metal)" stroke-width="6"/></g>
+</svg>

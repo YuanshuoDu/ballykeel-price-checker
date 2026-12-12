@@ -1,6 +1,8 @@
 import { accountDirectory, profile, recover, registration } from "./account-routes.js";
 import { addressRoute } from "./address-routes.js";
 import { couponAdmin } from "./coupon-admin.js";
+import { discountAdmin } from "./discount-admin.js";
+import { imageRoute } from "./part-images.js";
 import { inventoryRoute } from "./inventory-routes.js";
 import { LOW_STOCK_MAX } from "./inventory.js";
 import { cartCount, cartQuantities } from "./commerce.js";
@@ -204,6 +206,9 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     : pathname === "/orders" || pathname === "/staff/orders" || (orderId && !pathname.endsWith("/status"));
   const addresses = pathname === "/account/addresses" || pathname.startsWith("/account/addresses/");
   const coupons = pathname === "/staff/coupons";
+  const discounts = pathname === "/staff/discounts";
+  const photoRead = !post && /^\/part-images\/[a-f0-9-]{36}$/.test(pathname);
+  const photoWrite = post && pathname === "/staff/images";
   const inventory = pathname === "/staff/inventory";
   const cart = post ? ["/cart/add", "/cart/update", "/cart/remove", "/cart/review", "/cart/checkout",
     "/cart/coupon", "/cart/coupon/remove"].includes(pathname)
@@ -213,10 +218,12 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   const catalogue = post ? !!tierId || ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname)
     : pathname === "/staff" || pathname === "/staff/sample.csv" || pathname === "/trade";
   const logout = post && pathname === "/logout";
-  if (!cart && !account && !addresses && !coupons && !inventory && !directory && !orders && !catalogue && !logout) {
+  if (!cart && !account && !addresses && !coupons && !discounts && !photoRead && !photoWrite &&
+      !inventory && !directory && !orders && !catalogue && !logout) {
     throw new RequestError(404, "This page could not be found.");
   }
   if (!session) return redirect("/");
+  if (photoRead) return imageRoute(db, session, url);
   const staff = session.user.role === "staff";
   if (!logout && !account && staff !== staffPath) {
     throw new RequestError(403, staffPath ? "This page is available to Ballykeel staff." : "This page is available to trade accounts.");
@@ -224,7 +231,8 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
 
   let form: FormData | undefined;
   if (post) {
-    form = await readForm(request, pathname === "/staff/preview" ? MAX_CATALOGUE_BYTES + 8192 : 8192);
+    const limit = photoWrite ? 256 * 1024 : pathname === "/staff/preview" ? MAX_CATALOGUE_BYTES + 8192 : 8192;
+    form = await readForm(request, limit);
     if (!equalToken(field(form, "csrf"), session.csrf)) {
       throw new RequestError(403, "Open the portal again before repeating this action.");
     }
@@ -232,6 +240,8 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   }
 
   if (addresses) return addressRoute(db, session, url, form);
+  if (photoWrite) return imageRoute(db, session, url, form);
+  if (discounts) return discountAdmin(db, session, url, form);
   if (coupons) return couponAdmin(db, session, url, form);
   if (inventory) return inventoryRoute(db, session, url, form);
   if (directory) return accountDirectory(db, session, url, accountId, form);
@@ -266,6 +276,9 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
 
   if (session.user.role !== "trade") throw new RequestError(403, "A trade account is required.");
   const filters = readFilters(searchParams);
+  const preferredGrid = (request.headers.get("Cookie") ?? "").split(";")
+    .some(cookie => cookie.trim() === "ballykeel_view=grid");
+  if (!searchParams.has("view") && preferredGrid) filters.view = "grid";
   const suggest = searchParams.get("suggest") === "1";
   const results = await findParts(db, filters, session.user.tier, suggest);
   if (suggest) {
@@ -280,6 +293,13 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     added: searchParams.get("added") ?? "",
   }), results.error ? 400 : 200);
   response.headers.set("Content-Security-Policy", pageHeaders["Content-Security-Policy"] + "; connect-src 'self'");
+  // Only an explicit layout switch updates the browser's session preference.
+  const view = searchParams.get("view");
+  if ((view === "grid" || view === "list") && (view === "grid") !== preferredGrid) {
+    const cookie = view === "grid" ? "ballykeel_view=grid" : "ballykeel_view=; Max-Age=0";
+    response.headers.append("Set-Cookie", cookie + "; Path=/trade; HttpOnly; SameSite=Lax" +
+      (url.protocol === "https:" ? "; Secure" : ""));
+  }
   return response;
 }
 

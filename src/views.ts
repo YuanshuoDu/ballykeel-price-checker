@@ -14,14 +14,15 @@ export function csrfField(csrf: string): string {
 function navigation({ current, cartCount }: SignedIn): string {
   const staff = cartCount === undefined;
   const active = current ?? (staff ? '/staff' : '/trade');
-  const link = (href: string, label: string, symbol: 'grid' | 'orders' | 'user' | 'cart' | 'coupon' | 'box') =>
+  const link = (href: string, label: string, symbol: Parameters<typeof icon>[0]) =>
     `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>
       ${icon(symbol)}${label}${symbol === 'cart' ? ` <span class="cart-count">${cartCount}</span>` : ''}
     </a>`;
   return `<nav class="portal-nav${staff ? ' staff-nav' : ''}" aria-label="Main">
     ${staff
       ? link('/staff', 'Dashboard', 'grid') + link('/staff/inventory', 'Inventory', 'box') + link('/staff/accounts', 'Accounts', 'user') +
-        link('/staff/orders', 'Orders', 'orders') + link('/staff/coupons', 'Coupons', 'coupon')
+        link('/staff/orders', 'Orders', 'orders') + link('/staff/discounts', 'Discounts', 'tag') +
+        link('/staff/coupons', 'Coupons', 'coupon')
       : link('/trade', 'Catalogue', 'grid') + link('/cart', 'Cart', 'cart') + link('/orders', 'Orders', 'orders')}
     ${link('/account', 'My account', 'user')}
   </nav>`;
@@ -40,8 +41,11 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/checkout.css">
+  ${session?.current === '/trade' ? '<link rel="stylesheet" href="/catalogue.css">' : ''}
+  ${session?.current === '/staff/discounts' ? '<link rel="stylesheet" href="/discounts.css"><script defer src="/discounts.js"></script>' : ''}
   ${session?.current === '/staff/coupons' ? '<link rel="stylesheet" href="/coupons.css">' : ''}
-  ${session?.current === '/staff/inventory' ? '<link rel="stylesheet" href="/inventory.css">' : ''}
+  ${session?.current === '/staff/inventory' ? `<link rel="stylesheet" href="/inventory.css">
+  <link rel="stylesheet" href="/part-images.css"><script defer src="/part-images.js"></script>` : ''}
   ${session?.current === '/account' ? '<link rel="stylesheet" href="/addresses.css">' : ''}
 </head>
 <body>
@@ -114,7 +118,7 @@ export function loginView({
 }
 
 export function tradeView(data: SignedIn & TradePage): string {
-  return page('Trade price checker', tradeContent(data), data);
+  return page('Trade price checker', tradeContent(data), { ...data, current: '/trade' });
 }
 
 export function staffView({
@@ -145,7 +149,7 @@ export function staffView({
   return page('Staff dashboard', `
     <div class="page-heading">
       <h1>Staff dashboard</h1>
-      <p>Manage the catalogue, inventory, garage accounts, coupons and orders.</p>
+      <p>Manage the catalogue, inventory, garage accounts, discounts, coupons and orders.</p>
     </div>
     ${notice ? feedback(notice, 'success') : ''}
     ${error ? feedback(error, 'error') : ''}

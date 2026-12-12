@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>spring illustration</title>
+<defs>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-21 150 100)"><path d="M102 53Q52 32 153 32T201 50" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 70Q52 49 153 49T201 67" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 87Q52 66 153 66T201 84" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 104Q52 83 153 83T201 101" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 121Q52 100 153 100T201 118" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 138Q52 117 153 117T201 135" fill="none" stroke="#354d53" stroke-width="12"/>
+<path d="M102 155Q52 134 153 134T201 152" fill="none" stroke="#354d53" stroke-width="12"/><path d="M101 54q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 51q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 71q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 68q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 88q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 85q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 105q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 102q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 122q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 119q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 139q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 136q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/>
+<path d="M101 156q63 8 103-8" fill="none" stroke="url(#dark)" stroke-width="13"/><path d="M101 153q63 8 103-8" fill="none" stroke="#5b7a7c" stroke-width="2"/></g>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>arm illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-7 150 100)"><path d="M47 61l43-16 84 54 62-52 28 28-83 97-40-3-12-52L55 91z" fill="url(#dark)" stroke="#162a2e" stroke-width="4"/><path d="M82 69l70 44 12 40 77-84" fill="none" stroke="#79908e" stroke-width="4"/><ellipse cx="63" cy="65" rx="26" ry="26" fill="url(#metal)" stroke="#374c4f" stroke-width="2"/><ellipse cx="63" cy="65" rx="16.900000000000002" ry="16.900000000000002" fill="#1b2b30"/><ellipse cx="63" cy="65" rx="9.36" ry="9.36" fill="#edf5f2" stroke="url(#silver)" stroke-width="3"/><ellipse cx="240" cy="63" rx="23" ry="23" fill="url(#metal)" stroke="#374c4f" stroke-width="2"/><ellipse cx="240" cy="63" rx="14.950000000000001" ry="14.950000000000001" fill="#1b2b30"/><ellipse cx="240" cy="63" rx="8.28" ry="8.28" fill="#edf5f2" stroke="url(#silver)" stroke-width="3"/><ellipse cx="162" cy="149" rx="25" ry="25" fill="url(#metal)" stroke="#374c4f" stroke-width="2"/><ellipse cx="162" cy="149" rx="16.25" ry="16.25" fill="#1b2b30"/><ellipse cx="162" cy="149" rx="9" ry="9" fill="#edf5f2" stroke="url(#silver)" stroke-width="3"/><ellipse cx="162" cy="149" rx="13" ry="13" fill="url(#metal)"/></g>
+</svg>

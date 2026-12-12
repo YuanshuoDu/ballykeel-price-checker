@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>coolant illustration</title>
+<defs>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="amber"><stop offset="0" stop-color="#a55021"/><stop offset="0.25" stop-color="#ffb956"/><stop offset="0.5" stop-color="#ed8637"/><stop offset="0.75" stop-color="#ffab49"/><stop offset="1" stop-color="#b45823"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<rect x="94" y="24" width="44" height="21" rx="5" fill="url(#dark)"/><path d="M98 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M104 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M110 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M116 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M122 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M128 29v10" fill="none" stroke="#5e7678" stroke-width="2"/>
+<path d="M134 29v10" fill="none" stroke="#5e7678" stroke-width="2"/><path d="M93 42h46l15 11 14-13h34q10 0 11 13l9 54v56q0 12-10 12H91q-12 0-12-12V77Z" fill="url(#amber)" stroke="#273b3e" stroke-width="2"/><path d="M156 68l17-16h28l6 32h-12l-8-18-20 13Z" fill="#edf4ef" stroke="#16363c" stroke-width="3"/><rect x="91" y="88" width="107" height="69" rx="6" fill="#eff3e9"/><path d="M91 125l107-33v27L91 151z" fill="#143738"/><path d="M91 150l107-33v7l-107 32z" fill="#a8e567"/><path d="M209 99h6" fill="none" stroke="#203c40" stroke-width="2"/>
+<path d="M209 109h6" fill="none" stroke="#203c40" stroke-width="2"/>
+<path d="M209 119h6" fill="none" stroke="#203c40" stroke-width="2"/>
+<path d="M209 129h6" fill="none" stroke="#203c40" stroke-width="2"/>
+<path d="M209 139h6" fill="none" stroke="#203c40" stroke-width="2"/>
+<path d="M209 149h6" fill="none" stroke="#203c40" stroke-width="2"/><path d="M98 98h36m-36 8h23m37 39h27" fill="none" stroke="#6b9390" stroke-width="4"/>
+</svg>

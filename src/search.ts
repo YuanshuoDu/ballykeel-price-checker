@@ -1,8 +1,9 @@
 import { SEARCH_LIMIT, type Part } from './catalogue.js';
 import { categories, classify, makes, typesByCategory, type Category } from './classification.js';
 import type { Database } from './database.js';
+import { ACTIVE_DISCOUNT_SQL } from './discounts.js';
 import { makeMatcher, type Scope } from './matching.js';
-import { tradePriceCents, type Tier } from './pricing.js';
+import { salePriceCents, tradePriceCents, type Tier } from './pricing.js';
 
 export const sorts = {
   relevance: 'Best match',
@@ -19,6 +20,8 @@ export type Filters = {
   partType: string;
   make: string;
   inStockOnly: boolean;
+  onSaleOnly: boolean;
+  view: 'list' | 'grid';
   min: string;
   max: string;
   sort: keyof typeof sorts;
@@ -29,6 +32,9 @@ export type TradePart = {
   partNumber: string;
   description: string;
   priceCents: number;
+  tradeCents: number;
+  salePercent: number | null;
+  imageId: string | null;
   stock: number;
   category: Category;
   partType: string;
@@ -67,6 +73,8 @@ export function readFilters(params: URLSearchParams): Filters {
     partType: parent && (!category || category === parent) ? partType : '',
     make: make === 'Unspecified' || makes.includes(make) ? make : '',
     inStockOnly: params.get('stock') === '1',
+    onSaleOnly: params.get('sale') === '1',
+    view: params.get('view') === 'grid' ? 'grid' : 'list',
     min: (params.get('min') ?? '').trim().slice(0, 20),
     max: (params.get('max') ?? '').trim().slice(0, 20),
     sort: Object.hasOwn(sorts, sort) ? sort as Filters['sort'] : 'relevance',
@@ -82,6 +90,8 @@ export function searchLink(filters: Partial<Filters>): string {
   if (filters.partType) params.set('type', filters.partType);
   if (filters.make) params.set('make', filters.make);
   if (filters.inStockOnly) params.set('stock', '1');
+  if (filters.onSaleOnly) params.set('sale', '1');
+  if (filters.view === 'grid') params.set('view', 'grid');
   if (filters.min) params.set('min', filters.min);
   if (filters.max) params.set('max', filters.max);
   if (filters.sort && filters.sort !== 'relevance') params.set('sort', filters.sort);
@@ -139,15 +149,19 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
 
   // A single read keeps ranking, totals and suggestions on the same small catalogue snapshot.
   const { results } = await db.prepare(`
-    SELECT part_number AS partNumber, description, list_price_cents AS listPriceCents, stock
-    FROM parts ORDER BY part_number
-  `).all<Part>();
+    SELECT p.part_number AS partNumber, p.description, p.list_price_cents AS listPriceCents, p.stock,
+           promo.percent AS salePercent, photo.id AS imageId
+    FROM parts AS p
+    LEFT JOIN part_discounts AS promo ON promo.part_number = p.part_number AND ${ACTIVE_DISCOUNT_SQL}
+    LEFT JOIN part_images AS photo ON photo.part_number = p.part_number
+    ORDER BY p.part_number
+  `).all<Part & { salePercent: number | null; imageId: string | null }>();
   const score = makeMatcher(filters.query, filters.scope);
   const matches: { item: TradePart; rank: number }[] = [];
   const eligible: Part[] = [];
   let excluded = 0;
   for (const part of results) {
-    const { partNumber, description, stock } = part;
+    const { partNumber, description, stock, imageId } = part;
     const { category, partType, make } = classify(description);
     const vehicle = make || 'Unspecified';
     // Browsing links show totals for the whole catalogue, independent of the current search.
@@ -159,13 +173,18 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
     }
     if (error) continue;
     const rank = score(part);
-    const priceCents = tradePriceCents(part.listPriceCents, tier);
-    if ((filters.inStockOnly && stock === 0) || (filters.category && category !== filters.category) ||
+    const tradeCents = tradePriceCents(part.listPriceCents, tier);
+    const priceCents = part.salePercent ? salePriceCents(tradeCents, part.salePercent) : tradeCents;
+    const salePercent = priceCents < tradeCents ? part.salePercent : null;
+    if ((filters.inStockOnly && stock === 0) || (filters.onSaleOnly && !salePercent) ||
+        (filters.category && category !== filters.category) ||
         (filters.partType && partType !== filters.partType) || (filters.make && vehicle !== filters.make) ||
         priceCents < lower || priceCents > upper) {
       if (Number.isFinite(rank)) excluded++;
     } else if (Number.isFinite(rank)) {
-      matches.push({ rank, item: { partNumber, description, stock, priceCents, category, partType } });
+      matches.push({ rank, item: {
+        partNumber, description, stock, priceCents, tradeCents, salePercent, imageId, category, partType,
+      } });
     } else if (!suggest) {
       eligible.push(part);
     }

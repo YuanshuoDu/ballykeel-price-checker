@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>box illustration</title>
+<defs>
+<linearGradient id="green"><stop offset="0" stop-color="#104b3e"/><stop offset="0.25" stop-color="#29a174"/><stop offset="0.5" stop-color="#16715c"/><stop offset="0.75" stop-color="#1d7f64"/><stop offset="1" stop-color="#0e473a"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<path d="M53 66l106-43 87 36v86l-101 35-92-32z" fill="url(#green)"/><path d="M53 66l106-43 87 36-101 41Z" fill="url(#silver)"/><path d="M145 100l101-41v86l-101 35Z" fill="#194740"/><path d="M95 81l99-43 22 9-101 40v40l-20-9z" fill="#c8ef8b"/><path d="M161 128l64-25m-64 39 36-14" fill="none" stroke="#ecf5f2" stroke-width="5"/>
+</svg>

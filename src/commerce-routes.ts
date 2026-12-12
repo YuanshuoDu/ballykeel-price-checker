@@ -52,7 +52,9 @@ export async function cartRoute(db: Database, session: Session, url: URL, form?:
       const code = field(form, 'partNumber');
       const previous = quantity(form, 'previous');
       if (path === '/cart/add') {
-        await changeCart(db, user.id, code, 'add', 1, previous);
+        // Continue to accept the original one-click add form from an open catalogue tab.
+        const amount = form.has('quantity') ? quantity(form, 'quantity') : 1;
+        await changeCart(db, user.id, code, 'add', amount, previous);
         // Return only to our own catalogue, with validated search parameters.
         const filters = readFilters(new URLSearchParams(field(form, 'filters')));
         const target = new URL(searchLink(filters), url);

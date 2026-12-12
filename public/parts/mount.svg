@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>mount illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-13 150 100)"><path d="M54 97l43-19 10-29 73-3 18 44 49 14v45l-36 5-26-26h-71l-28 26-35-9z" fill="url(#dark)" stroke="#344849" stroke-width="4"/><ellipse cx="149" cy="87" rx="56" ry="56" fill="url(#silver)" stroke="#51686b" stroke-width="3"/><ellipse cx="149" cy="87" rx="47" ry="47" fill="url(#dark)" stroke="#34484a" stroke-width="3"/><ellipse cx="149" cy="87" rx="36.660000000000004" ry="36.660000000000004" fill="url(#metal)"/><ellipse cx="149" cy="87" rx="23.97" ry="23.97" fill="url(#dark)"/><ellipse cx="149" cy="87" rx="11.28" ry="11.28" fill="#102526" stroke="#e6eeed" stroke-width="3"/><ellipse cx="149" cy="87" rx="25" ry="25" fill="url(#metal)"/><ellipse cx="149" cy="87" rx="13" ry="13" fill="#172d33"/><ellipse cx="74" cy="126" rx="11" ry="11" fill="#172d33" stroke="url(#metal)" stroke-width="4"/><ellipse cx="223" cy="129" rx="11" ry="11" fill="#172d33" stroke="url(#metal)" stroke-width="4"/></g>
+</svg>

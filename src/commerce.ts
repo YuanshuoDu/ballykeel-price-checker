@@ -1,7 +1,8 @@
 import { listAddresses, type Address } from './addresses.js';
 import { evaluateCoupon, listCoupons, normalizeCouponCode, type Coupon } from './coupons.js';
 import type { Database } from './database.js';
-import { tradePriceCents, type Tier } from './pricing.js';
+import { ACTIVE_DISCOUNT_SQL } from './discounts.js';
+import { salePriceCents, tradePriceCents, type Tier } from './pricing.js';
 
 export const ORDER_STATUSES = ['Submitted', 'Ready', 'Dispatched', 'Collected', 'Delivered', 'Cancelled'] as const;
 export type OrderStatus = typeof ORDER_STATUSES[number];
@@ -22,6 +23,8 @@ export type CartItem = {
   description: string | null;
   quantity: number;
   stock: number | null;
+  tradeUnitCents: number | null;
+  salePercent: number | null;
   unitPriceCents: number | null;
   lineTotalCents: number | null;
   available: boolean;
@@ -30,6 +33,7 @@ export type CartItem = {
 export type PriceBreakdown = {
   listTotalCents: number;
   tradeSubtotalCents: number;
+  partsSubtotalCents: number;
   couponCode: string | null;
   couponDiscountCents: number;
   totalCents: number;
@@ -67,6 +71,8 @@ type OrderItem = {
   partNumber: string;
   description: string;
   quantity: number;
+  tradeUnitCents: number;
+  salePercent: number | null;
   unitPriceCents: number;
   lineTotalCents: number;
 };
@@ -75,6 +81,8 @@ export type Order = OrderSummary & PriceBreakdown & { items: OrderItem[]; addres
 type CartAction = 'add' | 'set' | 'remove';
 type RawLine = Pick<CartItem, 'partNumber' | 'description' | 'quantity' | 'stock'> & {
   listPriceCents: number | null;
+  salePercent: number | null;
+  saleVersion: number | null;
 };
 type CartSnapshot = { tier: Tier; lines: RawLine[]; couponCode: string | null };
 
@@ -93,11 +101,13 @@ export function isOrderStatus(value: string): value is OrderStatus {
 async function readCartSnapshot(db: Database, userId: string): Promise<CartSnapshot> {
   const { results } = await db.prepare(`
     SELECT customer.tier, selected.code AS couponCode, cart.part_number AS partNumber, cart.quantity,
-      part.description, part.list_price_cents AS listPriceCents, part.stock
+      part.description, part.list_price_cents AS listPriceCents, part.stock,
+      promo.percent AS salePercent, promo.version AS saleVersion
     FROM users AS customer
     LEFT JOIN cart_coupons AS selected ON selected.user_id = customer.id
     LEFT JOIN cart_items AS cart ON cart.user_id = customer.id
     LEFT JOIN parts AS part ON part.part_number = cart.part_number
+    LEFT JOIN part_discounts AS promo ON promo.part_number = part.part_number AND ${ACTIVE_DISCOUNT_SQL}
     WHERE customer.id = ? AND customer.role = 'trade' AND customer.status = 'active'
     ORDER BY cart.part_number
   `).bind(userId).all<{ tier: Tier; couponCode: string | null } & (RawLine | { partNumber: null })>();
@@ -111,27 +121,31 @@ async function readCartSnapshot(db: Database, userId: string): Promise<CartSnaps
 }
 
 function priceCart({ tier, lines, couponCode }: CartSnapshot, coupons: Coupon[]): Cart {
-  const items = lines.map(({ listPriceCents, ...line }): CartItem => {
-    const unitPriceCents = listPriceCents === null ? null : tradePriceCents(listPriceCents, tier);
+  const items = lines.map(({ listPriceCents, saleVersion: _version, salePercent, ...line }): CartItem => {
+    const tradeUnitCents = listPriceCents === null ? null : tradePriceCents(listPriceCents, tier);
+    const unitPriceCents = tradeUnitCents === null ? null : salePriceCents(tradeUnitCents, salePercent ?? 0);
     return {
       ...line,
+      tradeUnitCents,
+      salePercent: tradeUnitCents === unitPriceCents ? null : salePercent,
       unitPriceCents,
       lineTotalCents: unitPriceCents === null ? null : unitPriceCents * line.quantity,
       available: line.stock !== null && line.stock >= line.quantity && unitPriceCents !== null,
     };
   });
   const listTotalCents = lines.reduce((sum, line) => sum + (line.listPriceCents ?? 0) * line.quantity, 0);
-  const tradeSubtotalCents = items.reduce((sum, item) => sum + (item.lineTotalCents ?? 0), 0);
+  const tradeSubtotalCents = items.reduce((sum, item) => sum + (item.tradeUnitCents ?? 0) * item.quantity, 0);
+  const partsSubtotalCents = items.reduce((sum, item) => sum + (item.lineTotalCents ?? 0), 0);
   const selected = coupons.find(coupon => coupon.code === couponCode);
-  const savings = selected ? evaluateCoupon(selected, tradeSubtotalCents) : {
+  const savings = selected ? evaluateCoupon(selected, partsSubtotalCents) : {
     discountCents: 0, reason: couponCode ? 'This coupon is no longer available.' : undefined,
   };
   return {
-    items, tier, coupons, couponCode, listTotalCents, tradeSubtotalCents,
+    items, tier, coupons, couponCode, listTotalCents, tradeSubtotalCents, partsSubtotalCents,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     couponDiscountCents: savings.discountCents,
     couponIssue: savings.reason,
-    totalCents: tradeSubtotalCents - savings.discountCents,
+    totalCents: partsSubtotalCents - savings.discountCents,
     canCheckout: items.length > 0 && items.every(item => item.available) && !savings.reason,
   };
 }
@@ -169,7 +183,7 @@ export async function setCoupon(db: Database, userId: string, value: string | nu
   const code = normalizeCouponCode(value);
   const coupon = cart.coupons.find(c => c.code === code);
   if (!coupon) throw new CommerceError('invalid', 'Check the coupon code and try again.');
-  const result = evaluateCoupon(coupon, cart.tradeSubtotalCents);
+  const result = evaluateCoupon(coupon, cart.partsSubtotalCents);
   if (result.reason) throw new CommerceError('invalid', result.reason);
 
   // The selection is not a reservation. The quote and final order recheck eligibility.
@@ -292,7 +306,10 @@ const QUOTE_MATCHES_CART = `
     SELECT 1 FROM json_each(quote.items_json) AS item
     LEFT JOIN cart_items AS cart ON cart.user_id = quote.user_id AND cart.part_number = item.value ->> '$.partNumber'
     LEFT JOIN parts AS part ON part.part_number = cart.part_number
+    LEFT JOIN part_discounts AS promo ON promo.part_number = part.part_number AND ${ACTIVE_DISCOUNT_SQL}
     WHERE cart.quantity IS NOT (item.value ->> '$.quantity')
+      OR promo.version IS NOT (item.value ->> '$.saleVersion')
+      OR promo.percent IS NOT (item.value ->> '$.salePercent')
       OR part.description IS NOT (item.value ->> '$.description')
       OR part.list_price_cents IS NOT (item.value ->> '$.listPriceCents')
       OR part.stock IS NOT (item.value ->> '$.stock')
@@ -316,7 +333,9 @@ export async function quoteCart(
     throw new CommerceError('invalid', 'Choose a saved delivery address for your garage or select collection.');
   }
   const quoteToken = crypto.randomUUID();
-  const items = snapshot.lines.map((line, index) => ({ ...line, unitPriceCents: cart.items[index].unitPriceCents }));
+  const items = snapshot.lines.map((line, index) => ({
+    ...line, tradeUnitCents: cart.items[index].tradeUnitCents, unitPriceCents: cart.items[index].unitPriceCents,
+  }));
   const inserted = await db.prepare(`
     WITH quote (user_id, token, tier, items_json, total_cents, item_count,
                 coupon_code, coupon_version, coupon_discount_cents, address_json) AS (
@@ -388,9 +407,12 @@ export async function checkout(db: Database, userId: string, quoteToken: string)
       ON CONFLICT(quote_token) DO NOTHING
     `).bind(orderId, userId, quoteToken),
     db.prepare(`
-      INSERT INTO order_items (order_id, part_number, description, quantity, list_price_cents, unit_price_cents)
+      INSERT INTO order_items (order_id, part_number, description, quantity, list_price_cents, unit_price_cents,
+        trade_unit_cents, sale_percent)
       SELECT placed.id, item.value ->> '$.partNumber', item.value ->> '$.description',
-        item.value ->> '$.quantity', item.value ->> '$.listPriceCents', item.value ->> '$.unitPriceCents'
+        item.value ->> '$.quantity', item.value ->> '$.listPriceCents', item.value ->> '$.unitPriceCents',
+        item.value ->> '$.tradeUnitCents',
+        CASE WHEN item.value ->> '$.tradeUnitCents' > item.value ->> '$.unitPriceCents' THEN item.value ->> '$.salePercent' END
       FROM orders AS placed
       JOIN cart_quotes AS quote ON quote.token = placed.quote_token, json_each(quote.items_json) AS item
       WHERE placed.id = ?
@@ -488,6 +510,7 @@ export async function getOrder(db: Database, actorId: string, orderId: string): 
   const { results } = await db.prepare(`
     SELECT ${ORDER_SUMMARY}, placed.coupon_code AS couponCode, placed.coupon_discount_cents AS couponDiscountCents,
       placed.address_json AS addressJson, item.list_price_cents AS listPriceCents, item.part_number AS partNumber, item.description, item.quantity,
+      COALESCE(item.trade_unit_cents, item.unit_price_cents) AS tradeUnitCents, item.sale_percent AS salePercent,
       item.unit_price_cents AS unitPriceCents, item.unit_price_cents * item.quantity AS lineTotalCents
     FROM orders AS placed
     JOIN users AS actor ON actor.id = ? AND ${ORDER_VISIBLE}
@@ -498,14 +521,15 @@ export async function getOrder(db: Database, actorId: string, orderId: string): 
   }>();
   if (!results.length) return null;
   const { partNumber: _, description: _description, quantity: _quantity, unitPriceCents: _price,
-    lineTotalCents: _total, addressJson, listPriceCents: _list, ...summary } = results[0];
+    tradeUnitCents: _trade, salePercent: _sale, lineTotalCents: _total, addressJson, listPriceCents: _list, ...summary } = results[0];
   const address: Address | null = addressJson ? JSON.parse(addressJson) : null;
   const listTotalCents = results.reduce((sum, item) => sum + item.listPriceCents * item.quantity, 0);
-  const items = results.map(({ partNumber, description, quantity, unitPriceCents, lineTotalCents }) => ({
-    partNumber, description, quantity, unitPriceCents, lineTotalCents,
+  const tradeSubtotalCents = results.reduce((sum, item) => sum + item.tradeUnitCents * item.quantity, 0);
+  const items = results.map(({ partNumber, description, quantity, tradeUnitCents, salePercent, unitPriceCents, lineTotalCents }) => ({
+    partNumber, description, quantity, tradeUnitCents, salePercent, unitPriceCents, lineTotalCents,
   }));
-  return { ...summary, items, address, listTotalCents,
-    tradeSubtotalCents: summary.totalCents + summary.couponDiscountCents };
+  return { ...summary, items, address, listTotalCents, tradeSubtotalCents,
+    partsSubtotalCents: summary.totalCents + summary.couponDiscountCents };
 }
 
 export async function updateOrder(

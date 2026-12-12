@@ -115,7 +115,7 @@ function adminView(user: SignedIn, coupons: Coupon[], values: Fields, error?: st
   return layout('Coupons', `
     <div class="coupon-admin">
       <div class="page-heading"><h1>Coupons</h1>
-        <p>Set discounts that apply after trade pricing. Each garage can redeem a coupon once per account.</p>
+        <p>Coupons apply after trade pricing and part discounts. Each garage can redeem a coupon once per account.</p>
       </div>
       ${error ? feedback(error, 'error') : ''}
       ${notice ? feedback(notice, 'success') : ''}

@@ -53,7 +53,43 @@ async function reviewedCart() {
   return { ...app, cookie, csrf, quote: hiddenInput(html, "quote") };
 }
 
-describe("hosted SQLite snapshots", () => {
+// These integration tests open multiple on-disk databases and run real password checks.
+describe("hosted SQLite snapshots", { timeout: 30_000 }, () => {
+  it("publishes a photo and sale price together across staff and garage requests", async () => {
+    const { visit, login, store } = demo();
+    const staff = await login("staff@ballykeel.example");
+    const garage = await login("harbour@demo.example");
+    const editor = await visit("/staff/inventory?part=BRK-1042", staff);
+    const csrf = hiddenInput(await editor.text(), "csrf");
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    const upload = new FormData();
+    upload.set("csrf", csrf);
+    upload.set("action", "save");
+    upload.set("currentId", "");
+    upload.set("partNumber", "BRK-1042");
+    upload.set("image", new File([bytes], "part.png", { type: "image/png" }));
+    const saved = await serveSnapshot(new Request(origin + "/staff/images", {
+      method: "POST", headers: { origin, cookie: staff }, body: upload,
+    }), store);
+    expect(saved.status).toBe(303);
+    const discount = await visit("/staff/discounts", staff, {
+      csrf, partNumber: "BRK-1042", action: "save", version: "0", percent: "20", start: "", end: "",
+    });
+    expect(discount.status).toBe(303);
+    const snapshot = await store.read();
+    const catalogue = await visit("/trade?q=BRK-1042&view=grid&sale=1", garage);
+    const html = await catalogue.text();
+    expect(html).toContain("€37.44");
+    expect(html).toContain("20% off");
+    expect(catalogue.headers.get("set-cookie")).toContain("ballykeel_view=grid");
+    const photoUrl = html.match(/src="(\/part-images\/[a-f0-9-]{36})"/)?.[1];
+    expect(photoUrl).toBeTruthy();
+    const binary = await visit(photoUrl!, garage);
+    expect(binary.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await binary.arrayBuffer())).toEqual(bytes);
+    expect((await store.read())?.etag).toBe(snapshot?.etag);
+  });
+
   it("serves public link checks and the login form without looking up a database snapshot", async () => {
     const { visit, store } = demo();
     store.read = async () => { throw new Error("Unexpected storage access"); };

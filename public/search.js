@@ -131,3 +131,23 @@ input.addEventListener('keydown', event => {
 input.addEventListener('blur', closeList);
 form.addEventListener('submit', closeList);
 window.addEventListener('pagehide', closeList);
+
+// Keep the native number input and its range validation available without JavaScript.
+for (const picker of document.querySelectorAll('.quantity-stepper')) {
+  const quantity = picker.querySelector('input');
+  const less = picker.querySelector('[data-step="-1"]');
+  const more = picker.querySelector('[data-step="1"]');
+  function updateButtons() {
+    less.disabled = quantity.disabled || quantity.valueAsNumber <= Number(quantity.min);
+    more.disabled = quantity.disabled || quantity.valueAsNumber >= Number(quantity.max);
+  }
+  for (const button of [less, more]) {
+    button.addEventListener('click', () => {
+      quantity.stepUp(Number(button.dataset.step));
+      updateButtons();
+    });
+    button.hidden = false;
+  }
+  quantity.addEventListener('input', updateButtons);
+  updateButtons();
+}

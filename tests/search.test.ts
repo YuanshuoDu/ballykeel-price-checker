@@ -12,7 +12,9 @@ describe('trade catalogue search', () => {
 
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
-    sqlite.exec(readFileSync('migrations/0001_schema.sql', 'utf8'));
+    for (const migration of ['0001_schema', '0011_discounts', '0012_images']) {
+      sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
+    }
     db = new SqliteDatabase(sqlite);
   });
 
@@ -35,7 +37,7 @@ describe('trade catalogue search', () => {
       expect(await search(query, false, 1)).toEqual({
         parts: [{
           partNumber: 'BRK-1042', description: 'Front brake pads Ford Focus', priceCents: 896,
-          stock: 1, category: 'Brakes', partType: 'Brake pads',
+          stock: 1, category: 'Brakes', partType: 'Brake pads', tradeCents: 896, salePercent: null, imageId: null,
         }],
         total: 1, page: 1, pages: 1,
         counts: {
@@ -94,17 +96,20 @@ describe('trade catalogue search', () => {
   });
 
   it('round-trips the filters and discards unrelated or invalid parameters', () => {
-    const url = new URL('https://portal.example/trade?q=AT%26T&category=Filters&type=Cabin+filters&make=Citroën&scope=code&stock=1&min=0&max=20&sort=price-asc&page=2&tier=Gold');
+    const url = new URL('https://portal.example/trade?q=AT%26T&category=Filters&type=Cabin+filters&make=Citroën&scope=code&stock=1&sale=1&view=grid&min=0&max=20&sort=price-asc&page=2&tier=Gold');
     const filters = readFilters(url.searchParams);
     expect(filters).toEqual({
       query: 'AT&T', category: 'Filters', partType: 'Cabin filters', make: 'Citroën', scope: 'code',
-      inStockOnly: true, min: '0', max: '20', sort: 'price-asc', page: 2,
+      inStockOnly: true, onSaleOnly: true, view: 'grid', min: '0', max: '20', sort: 'price-asc', page: 2,
     });
     const link = searchLink(filters);
     expect(link).not.toContain('tier');
     expect(readFilters(new URL(link, url).searchParams)).toEqual(filters);
-    expect(readFilters(new URLSearchParams('category=Unknown&type=Unknown&make=Unknown&scope=ALL&sort=constructor&page=-1')))
-      .toMatchObject({ category: '', partType: '', make: '', scope: 'all', sort: 'relevance', page: 1 });
+    const invalid = readFilters(new URLSearchParams('category=Unknown&type=Unknown&make=Unknown&scope=ALL&sort=constructor&page=-1&sale=yes&view=tiles'));
+    expect(invalid).toMatchObject({
+      category: '', partType: '', make: '', scope: 'all', sort: 'relevance', page: 1, onSaleOnly: false, view: 'list',
+    });
+    expect(searchLink(invalid)).toBe('/trade');
   });
 
   it('infers a missing parent category but clears a type conflicting with an explicit one', () => {
@@ -166,6 +171,77 @@ describe('trade catalogue search', () => {
     expect((await findParts(db, free, 'Silver')).parts[0]).toMatchObject({ category: 'Other', priceCents: 0 });
   });
 
+  it('sorts and filters by the actual sale price after rounding the account discount', async () => {
+    add('A', 'Oil filter', 2, 995);
+    add('B', 'Air filter', 2, 900);
+    sqlite.exec("INSERT INTO part_discounts (part_number, percent) VALUES ('A', 20)");
+    const filters = readFilters(new URLSearchParams('q=filter&sort=price-asc'));
+    const result = await findParts(db, filters, 'Bronze');
+    expect(result.parts.map(part => part.partNumber)).toEqual(['A', 'B']);
+    expect(result.parts[0]).toMatchObject({ tradeCents: 896, priceCents: 717, salePercent: 20 });
+    const descending = await findParts(db, { ...filters, sort: 'price-desc' }, 'Bronze');
+    expect(descending.parts.map(part => part.partNumber)).toEqual(['B', 'A']);
+    const exact = { ...filters, min: '7.17', max: '7.17' };
+    expect((await findParts(db, exact, 'Bronze')).parts).toEqual([result.parts[0]]);
+    expect((await findParts(db, exact, 'Gold')).total).toBe(0);
+    expect((await findParts(db, { ...filters, onSaleOnly: true }, 'Bronze', true)).parts).toEqual([result.parts[0]]);
+  });
+
+  it('excludes paused, future, expired and sub-cent promotions from sale results and badges', async () => {
+    for (const code of ['ACTIVE', 'PAUSED', 'FUTURE', 'EXPIRED', 'TINY']) {
+      add(code, 'Clip', code === 'ACTIVE' ? 0 : 1, code === 'TINY' ? 1 : 100);
+    }
+    sqlite.exec(`INSERT INTO part_discounts (part_number, percent, active, starts_at, ends_at) VALUES
+      ('ACTIVE', 10, 1, unixepoch() - 60, unixepoch() + 60),
+      ('PAUSED', 10, 0, NULL, NULL),
+      ('FUTURE', 10, 1, unixepoch() + 60, NULL),
+      ('EXPIRED', 10, 1, NULL, unixepoch()),
+      ('TINY', 10, 1, NULL, NULL)`);
+    const filters = readFilters(new URLSearchParams('sale=1'));
+    const sale = await findParts(db, filters, 'Bronze');
+    expect(sale.parts.map(part => part.partNumber)).toEqual(['ACTIVE']);
+    expect(sale.counts.total).toBe(5);
+    expect((await findParts(db, { ...filters, inStockOnly: true }, 'Bronze')).total).toBe(0);
+    const all = await search('', false, 1);
+    expect(all.parts.map(part => part.salePercent)).toEqual([10, null, null, null, null]);
+    expect(all.parts.map(part => part.priceCents)).toEqual([81, 90, 90, 90, 1]);
+  });
+
+  it('retains the selected view and sale filter through search, ordering, pagination and cart forms', async () => {
+    for (let i = 0; i <= SEARCH_LIMIT; i++) add(`BRK-${i}`, 'Brake pads', 10, 5200);
+    sqlite.exec(`INSERT INTO part_discounts (part_number, percent) SELECT part_number, 10 FROM parts;
+      INSERT INTO part_images (part_number, id, mime_type, width, height, byte_size, data_base64)
+        VALUES ('BRK-0', 'photo-id', 'image/png', 1, 1, 1, 'AA==')`);
+    const filters = readFilters(new URLSearchParams('q=brake&sale=1&view=grid&sort=price-asc'));
+    const results = await findParts(db, filters, 'Bronze');
+    const data = {
+      filters, results, tier: 'Bronze' as const, name: 'Garage', csrf: 'token', added: '', quantities: new Map(), cartCount: 0,
+    };
+    const grid = tradeContent(data);
+    const link = 'q=brake&amp;sale=1&amp;view=grid&amp;sort=price-asc';
+    expect(grid).toContain('class="catalogue-grid"');
+    expect(grid).toMatch(/aria-label="Grid view"\s+aria-current="page"/);
+    expect(grid).toContain('name="view" value="grid"');
+    expect(grid).toContain('name="sale" value="1" checked');
+    expect(grid).toContain(`name="filters" value="${link}"`);
+    expect(grid).toContain(`href="/trade?${link}&amp;page=2#results-title"`);
+    expect(grid).toContain('href="/trade?category=Brakes&amp;view=grid#browse"');
+    expect(grid).toContain('href="/trade?view=grid" class="clear-filters"');
+    expect(grid).toContain('href="/trade?q=brake&amp;sale=1&amp;sort=price-asc&amp;view=list#results-title" aria-label="List view"');
+    const list = tradeContent({ ...data, filters: { ...filters, view: 'list' } });
+    expect(list).toContain('class="panel catalogue-list"');
+    expect(list).toMatch(/aria-label="List view"\s+aria-current="page"/);
+    expect(list).not.toContain('name="view"');
+    for (const html of [grid, list]) {
+      expect(html).toContain('class="part-image" src="/part-images/photo-id"');
+      expect(html).toContain('class="part-image" src="/parts/pads.svg"');
+      expect(html).toContain('class="sale-badge">10% off');
+      expect(html).toContain('<del>€46.80</del>');
+      expect(html).toContain('<strong>€42.12</strong>');
+      expect(html).not.toContain('€52.00');
+    }
+  });
+
   it('rejects invalid price ranges without falling back to an unfiltered search', async () => {
     add('A', 'Oil filter');
     for (const params of ['min=20&max=10', 'min=-1', 'max=8.999', 'min=0x100', 'min=1e2', 'max=1000000']) {
@@ -215,8 +291,8 @@ describe('trade catalogue search', () => {
   it('limits further additions by the smaller of stock and 99 without reserving cart units', async () => {
     const filters = readFilters(new URLSearchParams());
     add('A', 'Bulb', 0);
-    for (const [stock, quantity, disabled] of [
-      [0, 0, true], [3, 2, false], [3, 3, true], [3, 4, true], [140, 98, false], [140, 99, true],
+    for (const [stock, quantity, remaining] of [
+      [0, 0, 0], [3, 0, 3], [3, 2, 1], [3, 3, 0], [3, 4, 0], [140, 1, 98], [140, 98, 1], [140, 99, 0],
     ] as const) {
       sqlite.prepare("UPDATE parts SET stock = ? WHERE part_number = 'A'").run(stock);
       const results = await findParts(db, filters, 'Bronze');
@@ -225,9 +301,16 @@ describe('trade catalogue search', () => {
         quantities: new Map([['A', quantity]]), cartCount: quantity,
       });
       expect(html).toContain(`class="stock-count">${stock}</strong>`);
-      const addButton = html.split('action="/cart/add"')[1].split('</button>')[0];
-      expect(addButton).toContain('Add to cart');
-      expect(addButton.includes('disabled')).toBe(disabled);
+      const form = html.split('action="/cart/add"')[1].split('</form>')[0];
+      const input = form.match(/<input type="number"[^>]+>/)![0];
+      expect(input).toContain('name="quantity" aria-label="Quantity for A"');
+      expect(input).toContain(`max="${remaining}"`);
+      expect(input).toContain(remaining ? 'min="1"' : 'disabled');
+      expect(input).toContain(remaining ? 'value="1" required' : 'value="0" disabled');
+      expect(form).toContain('aria-label="Decrease quantity for A" data-step="-1" hidden disabled');
+      expect(form.includes('data-step="1" hidden disabled')).toBe(remaining <= 1);
+      expect(form).toContain('Add to cart');
+      expect(form.includes('type="submit" disabled')).toBe(remaining === 0);
     }
   });
 

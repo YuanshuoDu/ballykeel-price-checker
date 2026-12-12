@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>caliper illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="green"><stop offset="0" stop-color="#104b3e"/><stop offset="0.25" stop-color="#29a174"/><stop offset="0.5" stop-color="#16715c"/><stop offset="0.75" stop-color="#1d7f64"/><stop offset="1" stop-color="#0e473a"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-19 150 100)"><path d="M66 74l18-24 34-4 5-17h69l16 16 20 1 11 33-5 29 7 11-27 30-13 12-29-12-7 12H97l-4-18-27-5-7-33z" fill="url(#silver)" stroke="#374d50" stroke-width="4"/><ellipse cx="88" cy="63" rx="8" ry="8" fill="#12252a" stroke="#e5eceb" stroke-width="1.7"/><ellipse cx="209" cy="138" rx="7" ry="7" fill="#12252a" stroke="#e5eceb" stroke-width="1.7"/><path d="M79 89l49-43h62l29 28v49l-34 26-61-1-42-33Z" fill="url(#green)" stroke="#15383a" stroke-width="4"/><ellipse cx="119" cy="100" rx="34" ry="36" fill="url(#dark)" stroke="#b9cccc" stroke-width="4"/><ellipse cx="119" cy="100" rx="25" ry="26" fill="url(#metal)"/><ellipse cx="119" cy="100" rx="16" ry="17" fill="#193733"/><path d="M169 69l36 10 3 35-35 15-10-12z" fill="url(#dark)"/><path d="M175 84v26" fill="none" stroke="#779591" stroke-width="3"/>
+<path d="M185 84v26" fill="none" stroke="#779591" stroke-width="3"/>
+<path d="M195 84v26" fill="none" stroke="#779591" stroke-width="3"/></g>
+</svg>

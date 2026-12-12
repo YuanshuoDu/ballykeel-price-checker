@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>blade illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-19 150 100)"><path d="M28 115q97-66 244 0l-2 10q-123-45-240 2z" fill="url(#dark)"/><path d="M33 131q109-50 234-2" fill="none" stroke="#13282e" stroke-width="6"/><path d="M37 118q98-51 228-1" fill="none" stroke="#81938f" stroke-width="2"/><rect x="114" y="78" width="68" height="25" rx="5" fill="url(#dark)"/><rect x="122" y="76" width="51" height="14" rx="4" fill="url(#metal)"/><rect x="137" y="80" width="21" height="5" rx="1" fill="#193635"/><rect x="23" y="110" width="15" height="24" rx="5" fill="url(#dark)"/><rect x="263" y="111" width="15" height="23" rx="4" fill="url(#dark)"/></g>
+</svg>

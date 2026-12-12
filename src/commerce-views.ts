@@ -20,13 +20,16 @@ function units(count: number) {
   return `${count} ${count === 1 ? 'item' : 'items'}`;
 }
 
-type Line = Pick<CartItem, 'partNumber' | 'description' | 'quantity' | 'unitPriceCents' | 'lineTotalCents'>;
+type Line = Pick<CartItem, 'partNumber' | 'description' | 'quantity' | 'tradeUnitCents' | 'salePercent'
+  | 'unitPriceCents' | 'lineTotalCents'>;
 
 function itemName(item: Line): string {
   return `<div class="line-name">
     <span class="part-code">${h(item.partNumber)}</span>
     <strong>${h(item.description ?? 'No longer listed')}</strong>
     ${'stock' in item && typeof item.stock === 'number' ? `<span class="available-units">${item.stock} in stock</span>` : ''}
+    ${item.salePercent && item.tradeUnitCents !== null
+      ? `<span class="line-sale"><s>${euros(item.tradeUnitCents)}</s> · ${item.salePercent}% off</span>` : ''}
     ${item.unitPriceCents !== null ? `<span>${euros(item.unitPriceCents)} each</span>` : ''}
   </div>`;
 }
@@ -39,12 +42,15 @@ function lines(items: Line[]): string {
 }
 
 function summary(data: PriceBreakdown, valid = true): string {
-  const { itemCount, tier, listTotalCents, tradeSubtotalCents, couponCode, couponDiscountCents, totalCents } = data;
+  const { itemCount, tier, listTotalCents, tradeSubtotalCents, partsSubtotalCents, couponCode, couponDiscountCents, totalCents } = data;
   return `<div class="price-breakdown">
     <dl>
       <div><dt>List subtotal</dt><dd>${euros(listTotalCents)}</dd></div>
       <div class="saving"><dt>${tier} discount (${discount[tier]}%)</dt><dd>−${euros(listTotalCents - tradeSubtotalCents)}</dd></div>
       <div><dt>Trade subtotal</dt><dd>${euros(tradeSubtotalCents)}</dd></div>
+      ${tradeSubtotalCents > partsSubtotalCents ? `
+        <div class="saving"><dt>Part discounts</dt><dd>−${euros(tradeSubtotalCents - partsSubtotalCents)}</dd></div>
+        <div><dt>After discounts</dt><dd>${euros(partsSubtotalCents)}</dd></div>` : ''}
       ${couponCode && couponDiscountCents ? `<div class="saving"><dt>Coupon ${h(couponCode)}</dt><dd>−${euros(couponDiscountCents)}</dd></div>` : ''}
     </dl>
     <div class="order-total"><span>${units(itemCount)} · ex VAT</span>
@@ -59,12 +65,12 @@ function offers(cart: Cart, csrf: string): string {
   const choices = cart.coupons
     .filter(c => c.active && !c.redeemed && (c.expiresAt === null || c.expiresAt > now)
       && (c.usageLimit === null || c.used < c.usageLimit))
-    .map(c => ({ ...c, ...evaluateCoupon(c, cart.tradeSubtotalCents, now) }))
+    .map(c => ({ ...c, ...evaluateCoupon(c, cart.partsSubtotalCents, now) }))
     .sort((a, b) => b.discountCents - a.discountCents);
   if (!choices.length && !cart.items.length) return '';
   return `<section class="panel portal-panel offers">
     <h2>${icon('coupon')} Coupons</h2>
-    <p class="muted">Use one coupon after your ${cart.tier} discount. Each code can be used once per garage.</p>
+    <p class="muted">Use one coupon after your ${cart.tier} and part discounts. Each code can be used once per garage.</p>
     ${cart.couponCode && cart.couponIssue ? `<form class="chosen-coupon" action="/cart/coupon/remove" method="post">
       ${csrfField(csrf)}
       <strong>${h(cart.couponCode)} · Unavailable</strong>
@@ -78,8 +84,8 @@ function offers(cart: Cart, csrf: string): string {
         timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',
       }) + ' UTC' : '';
       const applied = cart.couponCode === c.code && !cart.couponIssue;
-      const hint = c.minCents > cart.tradeSubtotalCents
-        ? `Spend ${euros(c.minCents - cart.tradeSubtotalCents)} more`
+      const hint = c.minCents > cart.partsSubtotalCents
+        ? `Spend ${euros(c.minCents - cart.partsSubtotalCents)} more`
         : c.discountCents ? `Save ${euros(c.discountCents)}` : c.reason;
       return `<li class="coupon-option${applied ? ' is-selected' : ''}">
         <div><strong>${h(c.code)}</strong>${ready && !i && c.discountCents && choices.length > 1 ? '<span class="best-offer">Best saving</span>' : ''}

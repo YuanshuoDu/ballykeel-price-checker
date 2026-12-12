@@ -2,6 +2,15 @@
   margin-block: 18px;
 }
 
+.inventory-part-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  font-size: .9rem;
+  font-weight: 650;
+  text-underline-offset: .2em;
+}
+
 .inventory-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -1,0 +1,46 @@
+// Original type illustrations are examples, independent of any make or model.
+const artwork: Record<string, string> = {
+  'Batteries': 'battery',
+  'Brake discs': 'rotor',
+  'Flywheels': 'rotor',
+  'Other brake parts': 'rotor',
+  'Brake pads': 'pads',
+  'Brake shoes': 'pads',
+  'Brake calipers': 'caliper',
+  'Clutch kits': 'clutch',
+  'Other transmission parts': 'clutch',
+  'Air filters': 'air-filter',
+  'Cabin filters': 'air-filter',
+  'Transmission filters': 'air-filter',
+  'Oil filters': 'canister',
+  'Other filters': 'canister',
+  'Fuel filters': 'fuel-filter',
+  'Bulbs': 'bulb',
+  'Headlamps': 'bulb',
+  'Spark plugs': 'plug',
+  'Alternators': 'alternator',
+  'Starter motors': 'motor',
+  'Wiper motors': 'motor',
+  'Engine oils': 'oil',
+  'Gear oils': 'oil',
+  'Coolants': 'coolant',
+  'Timing belts': 'belt',
+  'Auxiliary belts': 'belt',
+  'Water pumps': 'pump',
+  'Gearbox mounts': 'mount',
+  'Exhaust mounts': 'mount',
+  'Wiper blades': 'blade',
+  'Shock absorbers': 'damper',
+  'Coil springs': 'spring',
+  'Ball joints': 'joint',
+  'Tie rod ends': 'joint',
+  'Control arms': 'arm',
+  'Exhaust clamps': 'clamp',
+  'Silencers': 'silencer',
+  'Other exhaust parts': 'silencer',
+};
+
+export function partImage(partType: string, imageId?: string | null): string {
+  if (imageId) return '/part-images/' + encodeURIComponent(imageId);
+  return '/parts/' + (Object.hasOwn(artwork, partType) ? artwork[partType] : 'box') + '.svg';
+}

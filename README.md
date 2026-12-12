@@ -1,6 +1,6 @@
 # Ballykeel Parts Portal
 
-A trade portal for a fictional motor factors in Munster. Garages search parts, see available quantities and trade prices, apply coupons and choose collection or delivery. Staff approve accounts, set price levels, manage stock and coupons, and process orders.
+A trade portal for a fictional motor factors in Munster. Garages browse parts, compare prices and stock, order multiple units and choose collection or delivery. Staff manage accounts, stock, photos, discounts, coupons and orders.
 
 [Open the live demo](https://ballykeel-price-checker.vercel.app/) · [Demo accounts](#demo-accounts) · [Reply to Mary](docs/reply-to-mary.md) · [Project note](docs/project-note.md)
 
@@ -47,10 +47,23 @@ Use two separate browser profiles so the garage and staff have independent sessi
 3. Sign in as the garage. Use **My account** to change the password, end other sessions or generate a one-time recovery code. Save the code privately when it appears. Choose **Forgot password?** on the sign-in page to use it. It expires after 90 days and is replaced when you generate another code. A password change, reset or suspension invalidates the code and ends all sessions.
 4. The four shared demo accounts keep their fixed passwords. They cannot be suspended or receive recovery codes. Use a new garage to test the full lifecycle.
 
+## Browse the catalogue and order multiple units
+
+- Switch between **List** and **Grid** next to the result count. The current filters, sort and page travel with the link. The browser remembers the layout for the session, including after a visit to the cart. Open the [grid demo](https://ballykeel-price-checker.vercel.app/trade?view=grid) when signed in as a garage.
+- Enter a quantity or use **−** and **+**, then choose **Add to cart**. The quantity is the number of additional units. With 6 units in stock and 2 already in your cart you can add up to 4. Each cart line is capped at 99. Without JavaScript, the native number field and server checks still work.
+- Select **On sale only** to show currently discounted parts. A sale badge and crossed-out trade price show the change. Price filters and sorting use the final unit price before any order coupon.
+
+## Product photos and discounts
+
+1. As staff, open **Inventory**, find a part, select **Manage stock** and then **Manage photo**. Choose a still JPEG, PNG or WebP file for the part. Preview and upload it, or replace or remove an existing photo. Garages see the new image on their next page load. Without a photo, the catalogue uses an original part-type illustration. Illustrations are examples and cannot establish fitment.
+2. With JavaScript enabled, the browser can resize photos up to 12 MiB before upload. The server limits each saved image to 128 KiB and 1024 pixels per side. The demo has 2 MiB of shared photo storage. Use only sample product photos, with no personal information or private metadata.
+3. Open **Discounts**, search for `BAT-0096`, select the part and enter 20. Preview the three trade tiers and choose **Save discount**. A Bronze garage sees the €124.20 trade price reduced to **€99.36 ex VAT**. Pause or resume the discount from the same page. A new database starts without any part discounts.
+4. Each part can have one percentage discount from 1 to 95. Optional start and end dates are inclusive in UTC. With no dates the sale applies until paused. Saving changes to a paused discount keeps it paused. An expired or changed discount requires a new order review.
+
 ## Trade prices, coupons and fulfilment
 
-1. As Harbour Motors on a fresh catalogue, add `FLT-0310` to **Cart**, enter 2 and select **Update**. The list subtotal is €19.90. A Bronze garage pays €8.96 per filter after rounding, or **€17.92 ex VAT** for two. A saved cart holds up to 100 different parts with 1 to 99 available units per line.
-2. Compare the savings under **Coupons**. Choose **Use coupon** or enter `SAVE10`. The extra 10% saves €1.79, bringing the order to **€16.13**. Alternatively, `GARAGE5` takes €5 off a trade subtotal of €40 or more. The portal checks minimum spend after the trade discount. Only one coupon applies per order and a garage can redeem each code once.
+1. As Harbour Motors on a fresh catalogue, find `FLT-0310`, enter 2 and choose **Add to cart**. The list subtotal is €19.90. A Bronze garage pays €8.96 per filter after rounding, or **€17.92 ex VAT** for two. A saved cart holds up to 100 different parts.
+2. Compare the savings under **Coupons**. Choose **Use coupon** or enter `SAVE10`. The extra 10% saves €1.79, bringing the order to **€16.13**. Alternatively, `GARAGE5` takes €5 off a subtotal of €40 or more. The portal checks minimum spend after the tier and part discounts. Only one coupon applies per order and a garage can redeem each code once.
 3. Keep **Collection** or choose **Delivery**. **Add address** returns to the cart with the new destination selected. Under **My account → Address book**, add, edit or remove up to 20 addresses and choose a default. Only use fictional details on the shared demo. Staff see the delivery address on the submitted order. Later address book changes leave the receipt intact.
 4. Choose **Review order**, check the savings and destination and then **Place order**. The latest review is valid for up to 15 minutes. Changes to items, stock, price level, prices, coupon eligibility or delivery address require another review. This demo charges no delivery fee, processes no payment and sends no goods.
 5. In **Orders**, staff open a submitted order. For collection, select **Mark ready** and then **Mark collected** at handover. For delivery, select **Mark dispatched** and then **Mark delivered**. Garages can cancel a submitted order. Staff can also cancel a ready collection. Cancellation restores stock and coupon eligibility exactly once, subject to the coupon's current terms.
@@ -116,7 +129,8 @@ flowchart LR
 - [Accounts](src/accounts.ts) enforce approved access, login throttling and credential changes. Only the digest of a [recovery code](src/recovery.ts) is stored. The portal checks role and ownership on the server.
 - [Commerce](src/commerce.ts) verifies the latest quote, reserves stock, records the coupon redemption and order details, consumes the review and clears the cart in one database transaction. A retry of the same review returns the existing order. Competing cancellations cannot both restore stock.
 - [Inventory](src/inventory.ts) checks the expected count and active staff role in the write transaction. [Database triggers](migrations/0010_inventory.sql) record stock movements from imports, undo, manual adjustments and orders.
-- [Coupons](src/coupons.ts) apply to the rounded trade subtotal. [Addresses](src/addresses.ts) belong to individual garage accounts. A submitted delivery stores its own address snapshot.
+- [Part discounts](src/discounts.ts) apply to the rounded trade unit price. The portal rounds the discounted unit price to cents before multiplying by quantity. [Coupons](src/coupons.ts) apply to the resulting subtotal. Receipts store the original trade and sale prices. [Addresses](src/addresses.ts) belong to individual garage accounts. A submitted delivery stores its own address snapshot.
+- [Part photos](src/part-images.ts) use a separate table and versioned URLs. Catalogue search reads the identifier alone. Only signed-in sessions can fetch a photo. For a larger deployment move binary data out of the SQLite snapshot into private object storage.
 - [Catalogue](src/catalogue.ts) separates parsing from publishing. The import, previous-value snapshot and revision change run together in a transaction. Trade searches use the account associated with the session. [Pricing](src/pricing.ts) uses integer cents and rounds the discounted price to the nearest cent, with half cents rounded up.
 - The [database interface](src/database.ts) supports local Wrangler/D1 and the [hosted SQLite adapter](src/hosting/sqlite.ts). Both use the same schema, seed data, application routes and SQL.
 

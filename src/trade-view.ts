@@ -3,6 +3,7 @@ import { categories, makes, typesByCategory, type Category } from './classificat
 import { euros, h } from './html.js';
 import { icon } from './icons.js';
 import { LOW_STOCK_MAX } from './inventory.js';
+import { partImage } from './part-art.js';
 import type { Tier } from './pricing.js';
 import { searchLink, sorts, type CatalogueCounts, type Filters, type SearchPage, type TradePart } from './search.js';
 
@@ -28,7 +29,7 @@ function partCategories(filters: Filters, counts: CatalogueCounts): string {
     const label = type || parent || 'All parts';
     const count = type ? counts.types.get(type) : parent ? counts.categories.get(parent) : counts.total;
     const current = parent === category && type === partType;
-    const href = searchLink({ category: parent, partType: type }) + (type ? '#matches' : '#browse');
+    const href = searchLink({ category: parent, partType: type, view: filters.view }) + (type ? '#matches' : '#browse');
     return `<a class="category-link" href="${h(href)}"${current ? ' aria-current="page"' : ''}
       aria-label="${h(label)} ${count ?? 0}">
       ${type ? '' : icon(parent || 'grid')}<span>${h(label)}</span><span class="count">${count ?? 0}</span>
@@ -63,7 +64,7 @@ function filterSelect(name: string, label: string, selected: string, options: st
 }
 
 function searchForm(filters: Filters, { counts, error }: SearchPage): string {
-  const { query, inStockOnly, sort, category, partType, make, scope, min, max } = filters;
+  const { query, inStockOnly, onSaleOnly, view, sort, category, partType, make, scope, min, max } = filters;
   const available = categories.filter(c => counts.categories.has(c) || c === category);
   const vehicles = [...makes, 'Unspecified'].filter(m => counts.makes.has(m) || m === make);
   const typeGroups = available.map(c => {
@@ -75,7 +76,7 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
     <input id="${key}" name="${key}" inputmode="decimal" maxlength="9" value="${h(filters[key])}"
       placeholder="Any" ${error ? 'aria-invalid="true" aria-describedby="matches"' : ''}>
   </div>`;
-  const active = query || inStockOnly || category || make || min || max || scope !== 'all' || sort !== 'relevance';
+  const active = query || inStockOnly || onSaleOnly || category || make || min || max || scope !== 'all' || sort !== 'relevance';
   return `<section class="panel search-panel" aria-label="Find a part">
     <form class="search-form" action="/trade#matches" method="get" role="search">
       <div class="search-bar">
@@ -87,9 +88,13 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
           <ul id="suggestions" role="listbox" aria-label="Suggested parts" hidden></ul>
           <span id="suggestion-status" class="sr-only" role="status"></span>
         </div>
-        <label class="check-option"><input type="checkbox" name="stock" value="1"${inStockOnly ? ' checked' : ''}> In stock only</label>
+        <div class="catalogue-options">
+          <label class="check-option"><input type="checkbox" name="stock" value="1"${inStockOnly ? ' checked' : ''}> In stock only</label>
+          <label class="check-option"><input type="checkbox" name="sale" value="1"${onSaleOnly ? ' checked' : ''}> On sale only</label>
+        </div>
         <button class="button button-primary" type="submit">Search ${icon('arrow')}</button>
       </div>
+      ${view === 'grid' ? '<input type="hidden" name="view" value="grid">' : ''}
       <button type="button" class="filter-toggle" aria-expanded="true" aria-controls="filters" hidden>Filters and sorting</button>
       <div class="search-filters" id="filters">
         ${filterSelect('category', 'Category', category, [['', 'All categories'], ...available.map(c => [c, c])])}
@@ -109,13 +114,13 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
       ${error ? `<p class="feedback feedback-error" id="matches" role="alert">${h(error)}</p>` : ''}
     </form>
     ${active ? `<div class="search-notes">
-      <a href="/trade" class="clear-filters">Clear filters</a>
+      <a href="${h(searchLink({ view }))}" class="clear-filters">Clear filters</a>
       ${make ? '<span>Vehicle makes come from descriptions. Check fitment before ordering.</span>' : ''}
     </div>` : `
       <div class="search-notes examples">
         <span>Try</span>
         ${['Ford Focus 2016', 'VW filters', '12V 60Ah'].map(query =>
-          `<a href="${h(searchLink({ query }))}">${h(query)}</a>`).join('')}
+          `<a href="${h(searchLink({ query, view }))}">${h(query)}</a>`).join('')}
       </div>`}
   </section>`;
 }
@@ -123,7 +128,7 @@ function searchForm(filters: Filters, { counts, error }: SearchPage): string {
 function noResults({ filters, results }: TradePage): string {
   let help = 'Try a shorter description or check the part number.';
   if (results.excluded) {
-    const link = searchLink({ query: filters.query, scope: filters.scope, sort: filters.sort });
+    const link = searchLink({ query: filters.query, scope: filters.scope, sort: filters.sort, view: filters.view });
     help = `<a href="${h(link)}">Show ${results.excluded} ${results.excluded === 1 ? 'match' : 'matches'} without filters</a>`;
   } else if (results.correction) {
     const link = searchLink({ ...filters, query: results.correction, page: 1 });
@@ -153,14 +158,28 @@ function availability(stock: number): string {
   </div>`;
 }
 
+function quantityPicker(partNumber: string, remaining: number): string {
+  const code = h(partNumber);
+  const initial = remaining ? 1 : 0;
+  return `<div class="quantity-stepper">
+    <button type="button" aria-label="Decrease quantity for ${code}" data-step="-1" hidden disabled>−</button>
+    <input type="number" name="quantity" aria-label="Quantity for ${code}" inputmode="numeric"
+      min="${initial}" max="${remaining}" value="${initial}"${remaining ? ' required' : ' disabled'}>
+    <button type="button" aria-label="Increase quantity for ${code}" data-step="1" hidden${remaining <= 1 ? ' disabled' : ''}>+</button>
+  </div>`;
+}
+
 function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage): string {
   const quantity = quantities.get(part.partNumber) ?? 0;
   // Cart quantities limit further additions but do not reserve any stock.
-  const atLimit = quantity >= Math.min(part.stock, 99);
+  const remaining = Math.max(0, Math.min(part.stock, 99) - quantity);
   const selected = added === part.partNumber && quantity > 0;
   return `<li class="part-row" id="part-${h(part.partNumber)}">
     <div class="part-detail">
-      <div class="part-symbol">${icon(part.category)}</div>
+      <div class="part-media">
+        <img class="part-image" src="${h(partImage(part.partType, part.imageId))}" alt="" loading="lazy" decoding="async">
+        ${part.salePercent ? `<span class="sale-badge">${part.salePercent}% off</span>` : ''}
+      </div>
       <div>
         <span class="part-code">${highlight(part.partNumber, filters.scope === 'description' ? '' : filters.query)}</span>
         <span class="part-category">${h(part.category)} / ${h(part.partType)}</span>
@@ -168,13 +187,17 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
       </div>
     </div>
     ${availability(part.stock)}
-    <div class="part-price"><strong>${euros(part.priceCents)}</strong><span>ex VAT</span></div>
+    <div class="part-price">
+      ${part.salePercent ? `<span class="sr-only">Previous trade price </span><del>${euros(part.tradeCents)}</del>` : ''}
+      <strong>${euros(part.priceCents)}</strong><span>ex VAT</span>
+    </div>
     <form method="post" action="/cart/add" class="buy-part">
       <input type="hidden" name="csrf" value="${h(csrf)}">
       <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
       <input type="hidden" name="previous" value="${quantity}">
       <input type="hidden" name="filters" value="${h(searchLink(filters).split('?')[1] ?? '')}">
-      <button class="button button-secondary" type="submit"${atLimit ? ' disabled' : ''}>
+      ${quantityPicker(part.partNumber, remaining)}
+      <button class="button button-secondary" type="submit"${remaining ? '' : ' disabled'}>
         ${icon('cart')} Add to cart
       </button>
       ${quantity ? `<a href="/cart"${selected ? ' role="status"' : ''}>${selected ? 'Added · ' : ''}${quantity} in cart</a>` : ''}
@@ -182,22 +205,41 @@ function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePag
   </li>`;
 }
 
+function viewSwitch(filters: Filters, page: number): string {
+  const listIcon = `<svg class="icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"
+    stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg>`;
+  const link = (view: Filters['view'], label: string, symbol: string) => {
+    let url = searchLink({ ...filters, view, page });
+    if (view === 'list') url += (url.includes('?') ? '&' : '?') + 'view=list';
+    return `<a href="${h(url)}#results-title" aria-label="${label} view"
+      ${filters.view === view ? 'aria-current="page"' : ''}>${symbol} ${label}</a>`;
+  };
+  return `<nav class="view-switch" aria-label="Catalogue layout">
+    ${link('list', 'List', listIcon)}${link('grid', 'Grid', icon('grid'))}
+  </nav>`;
+}
+
 function catalogue(data: TradePage): string {
   const { filters, results } = data;
   if (results.error) return '';
   if (!results.parts.length) return noResults(data);
   const { total, page, parts } = results;
-  const filtered = filters.query || filters.inStockOnly || filters.make || filters.min || filters.max;
+  const filtered = filters.query || filters.inStockOnly || filters.onSaleOnly || filters.make || filters.min || filters.max;
   const heading = filters.partType || filters.category || (filtered ? 'Search results' : 'Parts catalogue');
   const offset = (page - 1) * SEARCH_LIMIT;
   const range = total > SEARCH_LIMIT ? `${offset + 1}–${offset + parts.length} of ` : '';
   return `<section class="results" id="matches" aria-labelledby="results-title">
     <div class="results-heading">
       <h2 id="results-title" tabindex="-1">${h(heading)}</h2>
-      <p class="muted">${range}${total} ${total === 1 ? 'match' : 'matches'}</p>
+      <div class="catalogue-tools">
+        <p class="muted">${range}${total} ${total === 1 ? 'match' : 'matches'}</p>
+        ${viewSwitch(filters, page)}
+      </div>
     </div>
-    <div class="panel catalogue-list">
-      <div class="list-columns" aria-hidden="true"><span>Part</span><span>Availability</span><span>Your price</span><span></span></div>
+    <div class="${filters.view === 'grid' ? 'catalogue-grid' : 'panel catalogue-list'}">
+      ${filters.view === 'list' ? `<div class="list-columns" aria-hidden="true">
+        <span>Part</span><span>Availability</span><span>Your price</span><span>Order</span>
+      </div>` : ''}
       <ul class="part-list">${parts.map(part => partRow(part, data)).join('')}</ul>
     </div>
     ${pagination(filters, results)}

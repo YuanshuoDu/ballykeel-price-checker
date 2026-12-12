@@ -109,6 +109,10 @@ function adjustmentPanel(
         <strong data-testid="adjustment-stock">${part.stock}</strong>
       </div>
     </div>
+    <div class="inventory-part-links">
+      <a href="#part-image">Manage photo</a>
+      <a href="/staff/discounts?part=${encodeURIComponent(part.partNumber)}">Manage discount</a>
+    </div>
     <form method="post" action="${PATH}" class="stack">
       ${csrfField(user.csrf)}
       <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
@@ -185,16 +189,18 @@ export function inventoryView(
   history: InventoryHistory,
   fields: StockFields,
   message: StockIssue = {},
+  photoPanel = '',
 ) {
   const statusMessage = message.error ? feedback(message.error, 'error')
     : message.notice ? feedback(message.notice, 'success') : '';
   return page('Inventory', `<div class="inventory-page">
     <div class="page-heading"><h1>Inventory</h1>
-      <p>Check available quantities, make stock adjustments and review recent changes.</p>
+      <p>Choose Manage stock to adjust quantities, upload a product photo or set a discount.</p>
     </div>
     ${inventorySummary(results, filters)}
     <p class="inventory-threshold help">Low stock is 1 to ${LOW_STOCK_MAX} units and counts as in stock.</p>
     ${filters.part ? adjustmentPanel(user, filters, part, fields, statusMessage) : statusMessage}
+    ${photoPanel}
     ${partsPanel(filters, results)}
     ${historyPanel(filters, history)}
   </div>`, user);

@@ -19,6 +19,7 @@ async function migrate(sqlite: DatabaseSync, fresh: boolean) {
     "0001_schema.sql", "0002_demo_data.sql", "0003_search_examples.sql",
     "0004_accounts.sql", "0005_commerce.sql", "0006_recovery.sql",
     "0007_addresses.sql", "0008_coupons.sql", "0009_checkout.sql", "0010_inventory.sql",
+    "0011_discounts.sql", "0012_images.sql", "0013_sale_prices.sql",
   ];
   if (version >= files.length) return;
   const pending = files.slice(fresh ? 0 : Math.max(version, 2));

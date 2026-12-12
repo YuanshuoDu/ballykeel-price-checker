@@ -1,0 +1,144 @@
+.discount-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+
+.discount-editor {
+  scroll-margin-top: 20px;
+}
+
+.discount-editor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.discount-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+.discount-admin .discount-parts > .discount-part-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px 14px;
+}
+
+.discount-part-row[data-selected] .part-code {
+  color: var(--green-deep);
+}
+
+.discount-part-name,
+.discount-saved-value {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.discount-part-name > span,
+.discount-saved-dates {
+  font-size: .88rem;
+}
+
+.discount-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+}
+
+.discount-date-fields .help {
+  grid-column: 1 / -1;
+}
+
+.discount-date-fields input {
+  min-width: 0;
+  width: 100%;
+}
+
+.discount-price-preview {
+  border-top: 1px solid var(--rule);
+  padding-top: 15px;
+}
+
+.discount-price-preview h3 {
+  margin-bottom: 4px;
+}
+
+.discount-preview-prices {
+  display: grid;
+  gap: 0 15px;
+  margin-block: 9px 0;
+}
+
+.discount-preview-prices > div,
+.discount-preview-prices dd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.discount-preview-prices > div {
+  border-bottom: 1px solid var(--rule);
+  padding-block: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.discount-preview-prices > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.discount-preview-prices del {
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.discount-admin .discount-saved > .discount-saved-row {
+  grid-template-columns: minmax(0, 1fr) minmax(82px, auto) minmax(0, .64fr) auto;
+  gap: 8px 16px;
+}
+
+.discount-saved-row > a {
+  justify-self: end;
+}
+
+@media (max-width: 850px) {
+  .discount-admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+    margin-bottom: 13px;
+  }
+}
+
+@media (max-width: 590px) {
+  .discount-admin .discount-saved > .discount-saved-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .discount-saved-dates {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 415px) {
+  .discount-search,
+  .discount-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .discount-search > .button {
+    justify-self: start;
+  }
+}

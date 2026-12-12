@@ -34,7 +34,7 @@ describe('stock management', () => {
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec('PRAGMA foreign_keys = ON');
-    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0010_inventory']) {
+    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0010_inventory', '0012_images']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);

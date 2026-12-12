@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>clamp illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-24 150 100)"><path d="M91 140V90a59 59 0 0 1 118 0v55" fill="none" stroke="url(#metal)" stroke-width="17"/><rect x="79" y="116" width="24" height="45" rx="5" fill="url(#metal)"/><path d="M79 120l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 124l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 128l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 132l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 136l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 140l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 144l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M79 148l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/><rect x="197" y="116" width="24" height="45" rx="5" fill="url(#metal)"/><path d="M197 120l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 124l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 128l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 132l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 136l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 140l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 144l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/>
+<path d="M197 148l24 -3" fill="none" stroke="#576d6e" stroke-width="2"/><path d="M64 98h42q44 38 88 0h42v22h-36q-53 40-100 0H64z" fill="url(#silver)" stroke="#657a7a" stroke-width="3"/><rect x="73" y="132" width="35" height="15" rx="3" fill="url(#metal)"/><rect x="192" y="134" width="35" height="15" rx="3" fill="url(#metal)"/></g>
+</svg>

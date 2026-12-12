@@ -5,6 +5,7 @@ import {
   getInventoryPart, InventoryError, inventoryHistory, inventoryUrl, listInventory, readInventoryFilters, updateStock,
 } from './inventory.js';
 import { inventoryView, type StockFields } from './inventory-views.js';
+import { imagePanel } from './part-images.js';
 
 function amount(input: string, signed: boolean) {
   const valid = signed ? /^[+-]?\d{1,7}$/ : /^\d{1,16}$/;
@@ -58,5 +59,6 @@ export async function inventoryRoute(db: Database, session: Session, url: URL, f
     { name: session.user.name, csrf: session.csrf, current: '/staff/inventory' },
     { ...filters, page: results.page }, results, part, history, fields,
     { notice, error: issue?.message },
+    part ? await imagePanel(db, session.csrf, part.partNumber) : '',
   ), issue?.status ?? 200);
 }

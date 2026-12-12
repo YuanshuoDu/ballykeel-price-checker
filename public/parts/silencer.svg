@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200" stroke-linecap="round" stroke-linejoin="round">
+<title>silencer illustration</title>
+<defs>
+<linearGradient id="metal"><stop offset="0" stop-color="#5c797d"/><stop offset="0.25" stop-color="#dae5e3"/><stop offset="0.5" stop-color="#98afb3"/><stop offset="0.75" stop-color="#f7fcfc"/><stop offset="1" stop-color="#6f888c"/></linearGradient>
+<linearGradient id="dark"><stop offset="0" stop-color="#122529"/><stop offset="0.25" stop-color="#486065"/><stop offset="0.5" stop-color="#233b41"/><stop offset="0.75" stop-color="#1a2c31"/><stop offset="1" stop-color="#0b1c21"/></linearGradient>
+<linearGradient id="silver" x2="0.35" y2="1"><stop offset="0" stop-color="#f6fcfb"/><stop offset="0.5" stop-color="#b2c4c6"/><stop offset="1" stop-color="#7f979a"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#173536" stop-opacity=".22"/><stop offset="1" stop-color="#173536" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="151" cy="174" rx="120" ry="15" fill="url(#shadow)"/>
+<g transform="rotate(-24 150 100)"><path d="M31 80h28l29 20h134l24 17h26" fill="none" stroke="url(#metal)" stroke-width="23"/><path d="M31 76h28l29 20h134l24 17h26" fill="none" stroke="#cbd8d4" stroke-width="4"/><rect x="82" y="51" width="133" height="98" rx="28" fill="url(#silver)"/><ellipse cx="94" cy="100" rx="21" ry="47" fill="url(#metal)" stroke="#526a69" stroke-width="3"/><rect x="106" y="51" width="10" height="98" rx="6" fill="url(#metal)"/><rect x="187" y="51" width="10" height="98" rx="6" fill="url(#metal)"/><path d="M124 72h56" fill="none" stroke="#f6fbf6" stroke-width="4"/><ellipse cx="270" cy="117" rx="6" ry="12" fill="url(#dark)" stroke="#9db2b2" stroke-width="3"/></g>
+</svg>
