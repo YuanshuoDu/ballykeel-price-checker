@@ -17,9 +17,9 @@ describe('trade catalogue search', () => {
 
   afterEach(() => sqlite.close());
 
-  function add(code: string, description: string, stock = 1) {
-    sqlite.prepare('INSERT INTO parts (part_number, description, list_price_cents, stock) VALUES (?, ?, 995, ?)')
-      .run(code, description, stock);
+  function add(code: string, description: string, stock = 1, priceCents = 995) {
+    sqlite.prepare('INSERT INTO parts (part_number, description, list_price_cents, stock) VALUES (?, ?, ?, ?)')
+      .run(code, description, priceCents, stock);
   }
 
   function search(query: string, stock: boolean, page: number) {
@@ -32,8 +32,17 @@ describe('trade catalogue search', () => {
     add('FLT-1042', 'Front filter Ford Focus');
     for (const query of ['brk1042', ' BrK   1042 ', 'FOCUS brk front', 'pads 1042 Ford']) {
       expect(await search(query, false, 1)).toEqual({
-        parts: [{ partNumber: 'BRK-1042', description: 'Front brake pads Ford Focus', priceCents: 896, inStock: true, category: 'Brakes' }],
+        parts: [{
+          partNumber: 'BRK-1042', description: 'Front brake pads Ford Focus', priceCents: 896,
+          inStock: true, category: 'Brakes', partType: 'Brake pads',
+        }],
         total: 1, page: 1, pages: 1,
+        counts: {
+          total: 3,
+          categories: new Map([['Brakes', 2], ['Filters', 1]]),
+          types: new Map([['Brake pads', 2], ['Other filters', 1]]),
+          makes: new Map([['Ford', 3]]),
+        },
       });
     }
   });
@@ -72,23 +81,82 @@ describe('trade catalogue search', () => {
 
   it('returns an empty first page when no stocked part matches', async () => {
     add('WPR-2400', 'Wiper blade', 0);
-    expect(await search('wiper', true, 4)).toEqual({ parts: [], total: 0, page: 1, pages: 0, excluded: 1 });
+    expect(await search('wiper', true, 4)).toEqual({
+      parts: [], total: 0, page: 1, pages: 0, excluded: 1,
+      counts: {
+        total: 1,
+        categories: new Map([['Wipers', 1]]),
+        types: new Map([['Wiper blades', 1]]),
+        makes: new Map([['Unspecified', 1]]),
+      },
+    });
   });
 
   it('round-trips the filters and discards unrelated or invalid parameters', () => {
-    const url = new URL('https://portal.example/trade?q=AT%26T&category=Filters&scope=code&stock=1&min=0&max=20&sort=price-asc&page=2&tier=Gold');
+    const url = new URL('https://portal.example/trade?q=AT%26T&category=Filters&type=Cabin+filters&make=Citroën&scope=code&stock=1&min=0&max=20&sort=price-asc&page=2&tier=Gold');
     const filters = readFilters(url.searchParams);
+    expect(filters).toEqual({
+      query: 'AT&T', category: 'Filters', partType: 'Cabin filters', make: 'Citroën', scope: 'code',
+      inStockOnly: true, min: '0', max: '20', sort: 'price-asc', page: 2,
+    });
     const link = searchLink(filters);
     expect(link).not.toContain('tier');
     expect(readFilters(new URL(link, url).searchParams)).toEqual(filters);
-    expect(readFilters(new URLSearchParams('category=Unknown&scope=ALL&sort=constructor&page=-1')))
-      .toMatchObject({ category: '', scope: 'all', sort: 'relevance', page: 1 });
+    expect(readFilters(new URLSearchParams('category=Unknown&type=Unknown&make=Unknown&scope=ALL&sort=constructor&page=-1')))
+      .toMatchObject({ category: '', partType: '', make: '', scope: 'all', sort: 'relevance', page: 1 });
+  });
+
+  it('infers a missing parent category but clears a type conflicting with an explicit one', () => {
+    expect(readFilters(new URLSearchParams('type=Timing+belts&make=Land+Rover')))
+      .toMatchObject({ category: 'Engine', partType: 'Timing belts', make: 'Land Rover' });
+    expect(readFilters(new URLSearchParams('category=Brakes&type=Oil+filters&make=Unspecified')))
+      .toMatchObject({ category: 'Brakes', partType: '', make: 'Unspecified' });
+  });
+
+  it('intersects query, type, make, stock and trade price while keeping whole-catalogue counts', async () => {
+    add('A', 'Front cabin air filter VW Golf');
+    add('B', 'Front air filter VW Golf');
+    add('C', 'Front pollen filter Ford Focus');
+    add('D', 'Front pollen filter Volkswagen Golf', 0);
+    add('E', 'Front cabin filter VW Golf', 1, 1995);
+    add('F', 'Pollen filter VW Polo');
+    add('G', 'Trim clip');
+    const filters = readFilters(new URLSearchParams({
+      q: 'Front', category: 'Filters', type: 'Cabin filters', make: 'Volkswagen', stock: '1', min: '8.96', max: '8.96',
+    }));
+    const result = await findParts(db, filters, 'Bronze');
+    expect(result.parts.map(part => part.partNumber)).toEqual(['A']);
+    expect(result.counts).toEqual({
+      total: 7,
+      categories: new Map([['Filters', 6], ['Other', 1]]),
+      types: new Map([['Cabin filters', 5], ['Air filters', 1], ['Other parts', 1]]),
+      makes: new Map([['Volkswagen', 5], ['Ford', 1], ['Unspecified', 1]]),
+    });
+    const missing = await findParts(db, { ...filters, query: 'Nonexistent' }, 'Bronze');
+    expect(missing.parts).toEqual([]);
+    expect(missing.counts).toEqual(result.counts);
+  });
+
+  it('moves an unrecognised make out of Unspecified when an updated description identifies it', async () => {
+    add('A', 'Universal wiper blade');
+    add('B', 'Brake pads Ford');
+    const filters = readFilters(new URLSearchParams('make=Unspecified'));
+    const before = await findParts(db, filters, 'Gold');
+    expect(before.parts.map(part => part.partNumber)).toEqual(['A']);
+    sqlite.exec("UPDATE parts SET description = 'Brake disc Ford' WHERE part_number = 'A'");
+    const after = await findParts(db, filters, 'Gold');
+    expect(after.parts).toEqual([]);
+    expect(after.counts).toEqual({
+      total: 2,
+      categories: new Map([['Brakes', 2]]),
+      types: new Map([['Brake discs', 1], ['Brake pads', 1]]),
+      makes: new Map([['Ford', 2]]),
+    });
   });
 
   it('uses the rounded account price for both limits, including a zero maximum', async () => {
     add('A', 'Oil filter');
-    add('B', 'Bolt');
-    sqlite.exec("UPDATE parts SET list_price_cents = 0 WHERE part_number = 'B'");
+    add('B', 'Bolt', 1, 0);
     const limits = readFilters(new URLSearchParams('min=8,96&max=8.96'));
     const bronze = await findParts(db, limits, 'Bronze');
     expect(bronze.parts.map(p => p.partNumber)).toEqual(['A']);
@@ -103,6 +171,12 @@ describe('trade catalogue search', () => {
       const result = await findParts(db, readFilters(new URLSearchParams(params)), 'Gold');
       expect(result.error).toBeTruthy();
       expect(result.parts).toEqual([]);
+      expect(result.counts).toEqual({
+        total: 1,
+        categories: new Map([['Filters', 1]]),
+        types: new Map([['Oil filters', 1]]),
+        makes: new Map([['Unspecified', 1]]),
+      });
     }
   });
 

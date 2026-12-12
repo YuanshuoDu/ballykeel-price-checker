@@ -1,4 +1,5 @@
 const strokes = {
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   signOut: 'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',

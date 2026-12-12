@@ -1,21 +1,9 @@
 import { SEARCH_LIMIT, type Part } from './catalogue.js';
+import { categories, classify, makes, typesByCategory, type Category } from './classification.js';
 import type { Database } from './database.js';
 import { makeMatcher, type Scope } from './matching.js';
 import { tradePriceCents, type Tier } from './pricing.js';
 
-// Derive a browsing aid from the live CSV description. No extra columns are required.
-const categoryRules = [
-  ['Brakes', /\b(?:brakes?|braking|calipers?)\b/i],
-  ['Filters', /\bfilters?\b/i],
-  ['Electrical', /\b(?:batter(?:y|ies)|bulbs?|spark plugs?|alternators?|starters?|headlamps?|fuses?)\b/i],
-  ['Engine', /\b(?:engine|timing|water pump|coolant|oil|belts?|radiators?)\b/i],
-  ['Exhaust', /\b(?:exhaust|silencer|muffler)\b/i],
-  ['Suspension', /\b(?:suspension|shock absorbers?|springs?|ball joints?|control arms?|tie rods?)\b/i],
-  ['Transmission', /\b(?:clutch(?:es)?|gearbox|flywheel|transmission)\b/i],
-  ['Wipers', /\bwipers?\b/i],
-] as const;
-type Category = typeof categoryRules[number][0] | 'Other';
-export const categories: readonly string[] = [...categoryRules.map(([name]) => name), 'Other'];
 export const sorts = {
   relevance: 'Best match',
   'price-asc': 'Lowest price',
@@ -27,7 +15,9 @@ export const sorts = {
 export type Filters = {
   query: string;
   scope: Scope;
-  category: string;
+  category: Category | '';
+  partType: string;
+  make: string;
   inStockOnly: boolean;
   min: string;
   max: string;
@@ -41,9 +31,18 @@ export type TradePart = {
   priceCents: number;
   inStock: boolean;
   category: Category;
+  partType: string;
+};
+
+export type CatalogueCounts = {
+  total: number;
+  categories: Map<Category, number>;
+  types: Map<string, number>;
+  makes: Map<string, number>;
 };
 
 export type SearchPage = {
+  counts: CatalogueCounts;
   parts: TradePart[];
   total: number;
   page: number;
@@ -55,13 +54,18 @@ export type SearchPage = {
 
 export function readFilters(params: URLSearchParams): Filters {
   const scope = params.get('scope');
-  const category = params.get('category') ?? '';
+  const category = categories.find(c => c === params.get('category'));
+  const partType = params.get('type') ?? '';
+  const parent = categories.find(c => typesByCategory[c].includes(partType));
+  const make = params.get('make') ?? '';
   const sort = params.get('sort') ?? '';
   const page = params.get('page') ?? '';
   return {
     query: (params.get('q') ?? '').trim().slice(0, 100),
     scope: scope === 'code' || scope === 'description' ? scope : 'all',
-    category: categories.includes(category) ? category : '',
+    category: category ?? parent ?? '',
+    partType: parent && (!category || category === parent) ? partType : '',
+    make: make === 'Unspecified' || makes.includes(make) ? make : '',
     inStockOnly: params.get('stock') === '1',
     min: (params.get('min') ?? '').trim().slice(0, 20),
     max: (params.get('max') ?? '').trim().slice(0, 20),
@@ -75,6 +79,8 @@ export function searchLink(filters: Partial<Filters>): string {
   if (filters.query) params.set('q', filters.query);
   if (filters.scope && filters.scope !== 'all') params.set('scope', filters.scope);
   if (filters.category) params.set('category', filters.category);
+  if (filters.partType) params.set('type', filters.partType);
+  if (filters.make) params.set('make', filters.make);
   if (filters.inStockOnly) params.set('stock', '1');
   if (filters.min) params.set('min', filters.min);
   if (filters.max) params.set('max', filters.max);
@@ -119,14 +125,17 @@ function suggestCorrection(filters: Filters, eligible: Part[]): string | undefin
 }
 
 export async function findParts(db: Database, filters: Filters, tier: Tier, suggest = false): Promise<SearchPage> {
-  const empty = { parts: [], total: 0, page: 1, pages: 0 };
+  const counts: CatalogueCounts = { total: 0, categories: new Map(), types: new Map(), makes: new Map() };
+  const empty = { parts: [], total: 0, page: 1, pages: 0, counts };
   const lower = cents(filters.min, 0);
   const upper = cents(filters.max, Infinity);
+  let error: string | undefined;
   if (Number.isNaN(lower) || Number.isNaN(upper)) {
-    return { ...empty, error: 'Enter prices from 0 to 999999.99 with up to two decimal places.' };
+    error = 'Enter prices from 0 to 999999.99 with up to two decimal places.';
+  } else if (lower > upper) {
+    error = 'The minimum price must be at most the maximum price.';
   }
-  if (lower > upper) return { ...empty, error: 'The minimum price must be at most the maximum price.' };
-  if (suggest && filters.query.length < 2) return empty;
+  if (suggest && (error || filters.query.length < 2)) return empty;
 
   // A single read keeps ranking, totals and suggestions on the same small catalogue snapshot.
   const { results } = await db.prepare(`
@@ -139,19 +148,30 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
   let excluded = 0;
   for (const part of results) {
     const { partNumber, description } = part;
+    const { category, partType, make } = classify(description);
+    const vehicle = make || 'Unspecified';
+    // Browsing links show totals for the whole catalogue, independent of the current search.
+    if (!suggest) {
+      counts.total++;
+      counts.categories.set(category, (counts.categories.get(category) ?? 0) + 1);
+      counts.types.set(partType, (counts.types.get(partType) ?? 0) + 1);
+      counts.makes.set(vehicle, (counts.makes.get(vehicle) ?? 0) + 1);
+    }
+    if (error) continue;
     const rank = score(part);
     const priceCents = tradePriceCents(part.listPriceCents, tier);
     const inStock = part.stock > 0;
-    const category = categoryRules.find(([, pattern]) => pattern.test(description))?.[0] ?? 'Other';
     if ((filters.inStockOnly && !inStock) || (filters.category && category !== filters.category) ||
+        (filters.partType && partType !== filters.partType) || (filters.make && vehicle !== filters.make) ||
         priceCents < lower || priceCents > upper) {
       if (Number.isFinite(rank)) excluded++;
     } else if (Number.isFinite(rank)) {
-      matches.push({ rank, item: { partNumber, description, inStock, priceCents, category } });
+      matches.push({ rank, item: { partNumber, description, inStock, priceCents, category, partType } });
     } else if (!suggest) {
       eligible.push(part);
     }
   }
+  if (error) return { ...empty, error };
   if (!matches.length) {
     if (!suggest && excluded) return { ...empty, excluded };
     const correction = suggest ? undefined : suggestCorrection(filters, eligible);
@@ -172,5 +192,5 @@ export async function findParts(db: Database, filters: Filters, tier: Tier, sugg
   const pages = Math.ceil(total / SEARCH_LIMIT);
   const page = suggest ? 1 : Math.max(1, Math.min(filters.page, pages));
   const start = (page - 1) * SEARCH_LIMIT;
-  return { parts: matches.slice(start, start + (suggest ? 5 : SEARCH_LIMIT)).map(m => m.item), total, page, pages };
+  return { parts: matches.slice(start, start + (suggest ? 5 : SEARCH_LIMIT)).map(m => m.item), total, page, pages, counts };
 }

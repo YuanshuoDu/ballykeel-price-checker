@@ -4,8 +4,36 @@ const form = input.form;
 const list = document.getElementById('suggestions');
 const statusText = document.getElementById('suggestion-status');
 const toggle = form.querySelector('.filter-toggle');
+const category = form.elements.category;
+const partType = form.elements.type;
+const allTypes = partType.options[0];
+const typeGroups = [...partType.querySelectorAll('optgroup')];
+
+// Keep all groups in the HTML for browsers without JavaScript.
+function showTypes() {
+  const selected = partType.value;
+  const groups = typeGroups.filter(group => !category.value || group.label === category.value);
+  partType.replaceChildren(allTypes, ...groups);
+  partType.value = selected;
+  if (partType.selectedIndex === -1) partType.value = '';
+}
+
+showTypes();
+category.addEventListener('change', () => {
+  partType.value = '';
+  showTypes();
+});
+partType.addEventListener('change', () => {
+  if (!category.value && partType.value) {
+    category.value = partType.selectedOptions[0].parentElement.label;
+    showTypes();
+  }
+});
+
 const controls = form.querySelectorAll('#filters input, #filters select');
-const hasFilters = [...controls].some(field => field.tagName === 'SELECT' ? field.selectedIndex > 0 : field.value);
+// The category and type are already visible in the mobile navigation.
+const hasFilters = [...controls].some(field => field !== category && field !== partType &&
+  (field.tagName === 'SELECT' ? field.selectedIndex > 0 : field.value));
 toggle.hidden = false;
 toggle.setAttribute('aria-expanded', String(hasFilters));
 toggle.addEventListener('click', () => {

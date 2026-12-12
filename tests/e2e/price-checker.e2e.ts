@@ -181,8 +181,90 @@ test('a garage can correct a price range and retain the other filters on mobile'
   expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('category links start a fresh catalogue on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page, garages[0].email);
+  const categories = page.getByRole('navigation', { name: 'Part categories' });
+  const rows = page.locator('.part-row');
+  const toggle = page.getByRole('button', { name: 'Filters and sorting' });
+  await categories.getByRole('link', { name: /Brakes\s*7/ }).click();
+  await expect(rows).toHaveCount(7);
+  await expect(rows.first()).toBeInViewport();
+  await toggle.click();
+  await page.getByLabel('Part type').selectOption('Brake pads');
+  await page.getByLabel('Vehicle make').selectOption('Ford');
+  await page.getByLabel('In stock only').check();
+  await search(page, 'focus');
+  await expect(rows).toHaveCount(2);
+
+  await categories.getByRole('link', { name: /Filters\s*7/ }).click();
+  await expect(rows).toHaveCount(7);
+  await expect(rows.filter({ hasText: 'FLT-0321' })).toContainText('Out of stock');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(page.getByLabel('Category')).toHaveValue('Filters');
+  await expect(page.getByLabel('Part type')).toHaveValue('');
+  await expect(page.getByLabel('Vehicle make')).toHaveValue('');
+  await expect(page.getByLabel('In stock only')).not.toBeChecked();
+  await expect(page.getByLabel('Part number or description')).toHaveValue('');
+  expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const oil = categories.getByRole('link', { name: 'Oil filters 2' });
+  await oil.click();
+  await expect(oil).toHaveAttribute('aria-current', 'page');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeInViewport();
+  await expect(page.getByLabel('Part type')).toHaveValue('Oil filters');
+  await categories.getByRole('link', { name: /All parts\s*40/ }).click();
+  await expect(page.getByText('1–30 of 40 matches')).toBeVisible();
+});
+
+test('part type and make narrow suggestions and changing category clears an incompatible type', async ({ page }) => {
+  await signIn(page, garages[0].email);
+  const category = page.getByLabel('Category');
+  const type = page.getByLabel('Part type');
+  const make = page.getByLabel('Vehicle make');
+  await type.selectOption('Oil filters');
+  await expect(category).toHaveValue('Filters');
+  await make.selectOption('Volkswagen');
+  await page.getByLabel('Part number or description').fill('filter');
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText('FLT-0310');
+  await options.click();
+  await expect(page.locator('.part-row')).toContainText('FLT-0310');
+  await expect(type).toHaveValue('Oil filters');
+  await expect(make).toHaveValue('Volkswagen');
+  await category.selectOption('Brakes');
+  await expect(type).toHaveValue('');
+  await type.selectOption('Brake discs');
+  await search(page, 'golf');
+  await expect(page.locator('.part-row')).toContainText('BRK-1121');
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  await expect(type).toHaveValue('');
+  await expect(make).toHaveValue('');
+});
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
+
+  test('the server combines a part type and make with the stock filter', async ({ page }) => {
+    await signIn(page, garages[0].email);
+    await page.getByLabel('Category').selectOption('Filters');
+    await page.getByLabel('Part type').selectOption('Cabin filters');
+    await page.getByLabel('Vehicle make').selectOption('Volkswagen');
+    await search(page, 'filter');
+    const params = new URL(page.url()).searchParams;
+    expect(params.get('type')).toBe('Cabin filters');
+    expect(params.get('make')).toBe('Volkswagen');
+    const rows = page.locator('.part-row');
+    await expect(rows).toContainText('FLT-0321');
+    await expect(rows).toContainText('Out of stock');
+    await page.getByLabel('In stock only').check();
+    await search(page, 'filter');
+    await expect(rows).toHaveCount(0);
+    await expect(page.getByLabel('Part type')).toHaveValue('Cabin filters');
+    await expect(page.getByLabel('Vehicle make')).toHaveValue('Volkswagen');
+  });
 
   test('a garage can combine vehicle, category, stock and price sorting', async ({ page }) => {
     await signIn(page, garages[0].email);
@@ -239,6 +321,34 @@ test('only signed-in garages receive suggestions, limited to part numbers and de
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, staffEmail);
   expect((await suggest()).status()).toBe(403);
+});
+
+test('import and undo refresh category totals and a garage’s existing type and make search', async ({
+  page: staff, browser, baseURL,
+}) => {
+  const trade = await browser.newPage({ baseURL });
+  try {
+    await signIn(staff, staffEmail);
+    await signIn(trade, garages[0].email);
+    await trade.getByLabel('Part type').selectOption('Air filters');
+    await trade.getByLabel('Vehicle make').selectOption('Ford');
+    await search(trade, 'filter');
+    const rows = trade.locator('.part-row');
+    const categories = trade.getByRole('navigation', { name: 'Part categories' });
+    await expect(rows).toContainText('FLT-0311');
+    await prepareImport(staff, 'NEW-9010,Air filter Ford Fiesta,10.00,8');
+    await staff.getByRole('button', { name: 'Apply catalogue' }).click();
+    await trade.reload();
+    await expect(categories.getByRole('link', { name: /Filters\s*8/ })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'NEW-9010' })).toContainText('€9.00');
+    await undoUpload(staff);
+    await trade.reload();
+    await expect(categories.getByRole('link', { name: /Filters\s*7/ })).toBeVisible();
+    await expect(rows).toContainText('FLT-0311');
+  } finally {
+    await trade.close();
+  }
 });
 
 test('staff can preview a mixed file, confirm it once, change a tier and undo the import', async ({
@@ -404,6 +514,8 @@ test('garages can page through every match while retaining search, filters and s
     const scope = trade.getByLabel('Search in', { exact: true });
     const sort = trade.getByLabel('Sort by');
     await scope.selectOption('description');
+    await trade.getByLabel('Part type').selectOption('Other parts');
+    await trade.getByLabel('Vehicle make').selectOption('Unspecified');
     await sort.selectOption('price-asc');
     await priceRange(trade, '2.39', '5.61');
     await search(trade, 'sample clip');
@@ -413,6 +525,9 @@ test('garages can page through every match while retaining search, filters and s
     await next.click();
     await expect(inStock).toBeChecked();
     await expect(scope).toHaveValue('description');
+    await expect(trade.getByLabel('Category')).toHaveValue('Other');
+    await expect(trade.getByLabel('Part type')).toHaveValue('Other parts');
+    await expect(trade.getByLabel('Vehicle make')).toHaveValue('Unspecified');
     await expect(sort).toHaveValue('price-asc');
     await expect(trade.getByLabel('Min price (€)', { exact: true })).toHaveValue('2.39');
     await expect(trade.getByLabel('Max price (€)', { exact: true })).toHaveValue('5.61');

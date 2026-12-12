@@ -1,8 +1,9 @@
 import { SEARCH_LIMIT } from './catalogue.js';
+import { categories, makes, typesByCategory, type Category } from './classification.js';
 import { euros, h } from './html.js';
 import { icon } from './icons.js';
 import type { Tier } from './pricing.js';
-import { categories, searchLink, sorts, type Filters, type SearchPage, type TradePart } from './search.js';
+import { searchLink, sorts, type CatalogueCounts, type Filters, type SearchPage, type TradePart } from './search.js';
 
 export type TradePage = { name: string; tier: Tier; filters: Filters; results: SearchPage };
 
@@ -17,25 +18,62 @@ function pagination(filters: Filters, { page, pages }: SearchPage): string {
   </nav>`;
 }
 
+function partCategories(filters: Filters, counts: CatalogueCounts): string {
+  const { category, partType } = filters;
+  const link = (parent: Category | '', type = '') => {
+    const label = type || parent || 'All parts';
+    const count = type ? counts.types.get(type) : parent ? counts.categories.get(parent) : counts.total;
+    const current = parent === category && type === partType;
+    const href = searchLink({ category: parent, partType: type }) + (type ? '#matches' : '#browse');
+    return `<a class="category-link" href="${h(href)}"${current ? ' aria-current="page"' : ''}
+      aria-label="${h(label)} ${count ?? 0}">
+      ${type ? '' : icon(parent || 'grid')}<span>${h(label)}</span><span class="count">${count ?? 0}</span>
+    </a>`;
+  };
+  return `<nav id="browse" class="panel part-categories" aria-label="Part categories">
+    <h2>Browse parts</h2>
+    <div class="category-links">
+      ${link('')}
+      ${categories.map(c => {
+        if (c !== category) return counts.categories.has(c) ? link(c) : '';
+        const types = typesByCategory[c].filter(t => counts.types.has(t) || t === partType);
+        return link(c) + (types.length ? `<div class="type-links">
+          ${types.map(t => link(c, t)).join('')}
+        </div>` : '');
+      }).join('')}
+    </div>
+  </nav>`;
+}
+
+function option(value: string, label: string, selected: string): string {
+  return `<option value="${h(value)}"${selected === value ? ' selected' : ''}>${h(label)}</option>`;
+}
+
 function filterSelect(name: string, label: string, selected: string, options: string[][]): string {
   return `<div class="field">
     <label for="${name}">${label}</label>
     <select id="${name}" name="${name}">
-      ${options.map(([value, text]) => `<option value="${h(value)}"${selected === value ? ' selected' : ''}>${h(text)}</option>`).join('')}
+      ${options.map(([value, text]) => option(value, text, selected)).join('')}
     </select>
   </div>`;
 }
 
-function searchForm(filters: Filters, error?: string): string {
-  const { query, inStockOnly, sort, category, scope, min, max } = filters;
+function searchForm(filters: Filters, { counts, error }: SearchPage): string {
+  const { query, inStockOnly, sort, category, partType, make, scope, min, max } = filters;
+  const available = categories.filter(c => counts.categories.has(c) || c === category);
+  const vehicles = [...makes, 'Unspecified'].filter(m => counts.makes.has(m) || m === make);
+  const typeGroups = available.map(c => {
+    const types = typesByCategory[c].filter(t => counts.types.has(t) || t === partType);
+    return types.length ? `<optgroup label="${h(c)}">${types.map(t => option(t, t, partType)).join('')}</optgroup>` : '';
+  }).join('');
   const price = (key: 'min' | 'max', label: string) => `<div class="field">
     <label for="${key}">${label} (€)</label>
     <input id="${key}" name="${key}" inputmode="decimal" maxlength="9" value="${h(filters[key])}"
-      placeholder="Any" ${error ? 'aria-invalid="true" aria-describedby="price-error"' : ''}>
+      placeholder="Any" ${error ? 'aria-invalid="true" aria-describedby="matches"' : ''}>
   </div>`;
-  const active = query || inStockOnly || category || min || max || scope !== 'all' || sort !== 'relevance';
+  const active = query || inStockOnly || category || make || min || max || scope !== 'all' || sort !== 'relevance';
   return `<section class="panel search-panel" aria-label="Find a part">
-    <form class="search-form" action="/trade" method="get" role="search">
+    <form class="search-form" action="/trade#matches" method="get" role="search">
       <div class="search-bar">
         <div class="query-box">
           <label class="sr-only" for="parts-search">Part number or description</label>
@@ -50,15 +88,26 @@ function searchForm(filters: Filters, error?: string): string {
       </div>
       <button type="button" class="filter-toggle" aria-expanded="true" aria-controls="filters" hidden>Filters and sorting</button>
       <div class="search-filters" id="filters">
-        ${filterSelect('category', 'Category', category, [['', 'All'], ...categories.map(c => [c, c])])}
+        ${filterSelect('category', 'Category', category, [['', 'All categories'], ...available.map(c => [c, c])])}
+        <div class="field">
+          <label for="part-type">Part type</label>
+          <select id="part-type" name="type">
+            <option value="">All types</option>
+            ${typeGroups}
+          </select>
+        </div>
+        ${filterSelect('make', 'Vehicle make', make, [['', 'All makes'], ...vehicles.map(m => [m, m])])}
         ${filterSelect('scope', 'Search in', scope, [['all', 'All fields'], ['code', 'Part number'], ['description', 'Description']])}
         ${price('min', 'Min price')}
         ${price('max', 'Max price')}
         ${filterSelect('sort', 'Sort by', sort, Object.entries(sorts))}
       </div>
-      ${error ? `<p class="feedback feedback-error" id="price-error" role="alert">${h(error)}</p>` : ''}
+      ${error ? `<p class="feedback feedback-error" id="matches" role="alert">${h(error)}</p>` : ''}
     </form>
-    ${active ? `<div class="search-notes"><a href="/trade" class="clear-filters">Clear filters</a></div>` : `
+    ${active ? `<div class="search-notes">
+      <a href="/trade" class="clear-filters">Clear filters</a>
+      ${make ? '<span>Vehicle makes come from descriptions. Check fitment before ordering.</span>' : ''}
+    </div>` : `
       <div class="search-notes examples">
         <span>Try</span>
         ${['Ford Focus 2016', 'VW filters', '12V 60Ah'].map(query =>
@@ -71,7 +120,7 @@ function noResults({ filters, results }: TradePage): string {
   let help = 'Try a shorter description or check the part number.';
   if (results.excluded) {
     const link = searchLink({ query: filters.query, scope: filters.scope, sort: filters.sort });
-    help = `<a href="${h(link)}">Show ${results.excluded} ${results.excluded === 1 ? 'match' : 'matches'} without price, category or stock filters</a>`;
+    help = `<a href="${h(link)}">Show ${results.excluded} ${results.excluded === 1 ? 'match' : 'matches'} without filters</a>`;
   } else if (results.correction) {
     const link = searchLink({ ...filters, query: results.correction, page: 1 });
     help = `Did you mean <a href="${h(link)}">${h(results.correction)}</a>?`;
@@ -79,7 +128,7 @@ function noResults({ filters, results }: TradePage): string {
     const link = searchLink({ ...filters, scope: 'all', page: 1 });
     help = `<a href="${h(link)}">Search both part numbers and descriptions</a>`;
   }
-  return `<div class="empty-state"><h2 id="results-title">No matching parts</h2><p>${help}</p></div>`;
+  return `<div class="empty-state" id="matches"><h2 id="results-title">No matching parts</h2><p>${help}</p></div>`;
 }
 
 // Mark literal words only. Escape the original text even when the query matches markup.
@@ -96,7 +145,7 @@ function partRow(part: TradePart, filters: Filters): string {
       <div class="part-symbol">${icon(part.category)}</div>
       <div>
         <span class="part-code">${highlight(part.partNumber, filters.scope === 'description' ? '' : filters.query)}</span>
-        <span class="part-category">${h(part.category)}</span>
+        <span class="part-category">${h(part.category)} / ${h(part.partType)}</span>
         <h3>${highlight(part.description, filters.scope === 'code' ? '' : filters.query)}</h3>
       </div>
     </div>
@@ -110,12 +159,13 @@ function catalogue(data: TradePage): string {
   if (results.error) return '';
   if (!results.parts.length) return noResults(data);
   const { total, page, parts } = results;
-  const filtered = filters.query || filters.inStockOnly || filters.category || filters.min || filters.max;
+  const filtered = filters.query || filters.inStockOnly || filters.make || filters.min || filters.max;
+  const heading = filters.partType || filters.category || (filtered ? 'Search results' : 'Parts catalogue');
   const offset = (page - 1) * SEARCH_LIMIT;
   const range = total > SEARCH_LIMIT ? `${offset + 1}–${offset + parts.length} of ` : '';
-  return `<section class="results" aria-labelledby="results-title">
+  return `<section class="results" id="matches" aria-labelledby="results-title">
     <div class="results-heading">
-      <h2 id="results-title" tabindex="-1">${filtered ? 'Search results' : 'Parts catalogue'}</h2>
+      <h2 id="results-title" tabindex="-1">${h(heading)}</h2>
       <p class="muted">${range}${total} ${total === 1 ? 'match' : 'matches'}</p>
     </div>
     <div class="panel catalogue-list">
@@ -137,7 +187,12 @@ export function tradeContent(data: TradePage): string {
       <strong class="tier tier-${h(data.tier.toLowerCase())}">${h(data.tier)}</strong>
     </div>
   </div>
-  ${searchForm(data.filters, data.results.error)}
-  ${catalogue(data)}
+  <div class="trade-layout">
+    ${partCategories(data.filters, data.results.counts)}
+    <div class="trade-main">
+      ${searchForm(data.filters, data.results)}
+      ${catalogue(data)}
+    </div>
+  </div>
   <script src="/search.js" defer></script>`;
 }

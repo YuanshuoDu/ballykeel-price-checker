@@ -40,7 +40,11 @@ Open two separate browser profiles, or use one regular window and one private wi
 
 ## Find a part
 
-The demo has 40 fictional parts in eight categories. Search matches words in any order across part numbers and descriptions. Use **Search in** to restrict matching to one field. On small screens, expand **Filters and sorting** to see additional options.
+The demo has 40 fictional parts in eight categories and 29 part types. **Browse parts** shows totals across the whole catalogue. A category or type link starts a fresh search. Choose **Filters** to see seven parts, then **Oil filters** to narrow the list to two. The other filter types are air, cabin and fuel filters.
+
+To keep a keyword or a price limit, use the **Category**, **Part type** and **Vehicle make** fields in the search form. Try **Oil filters** with **Volkswagen** to find **FLT-0310**. Suggestions respect the same filters. On small screens, expand **Filters and sorting** for these fields. The form also works without JavaScript. If the selected category and type conflict, the category takes priority.
+
+Search matches words in any order across part numbers and descriptions. Use **Search in** to restrict matching to one field.
 
 | Try this search | What to look for |
 | --- | --- |
@@ -52,7 +56,7 @@ The demo has 40 fictional parts in eight categories. Search matches words in any
 
 Minimum and maximum prices include both endpoints and use the signed-in garage's rounded ex-VAT prices. Blank limits are unrestricted. Results are paged in groups of 30. The URL keeps the active filters and sort order.
 
-Categories are inferred from English descriptions when searching. Unrecognised items appear under **Other**. A year can match an explicit range such as 2015–2018 in the description. These are catalogue text matches only. The demo has no verified vehicle fitment data.
+[Classification rules](src/classification.ts) infer the category, part type and first recognised vehicle make from each English description. Unrecognised items appear under **Other**. **Unspecified** means there was no recognised make. Imports and undo operations update the totals on the next request without changing the CSV format. A year can match an explicit range such as 2015–2018 in the description. The demo has no verified vehicle fitment data.
 
 ## Catalogue rules
 
