@@ -4,6 +4,12 @@ import { serveSnapshot, type SnapshotStore } from "../src/hosting/snapshot";
 const origin = "https://portal.example";
 const password = "BallykeelDemo2026!";
 
+function hiddenInput(html: string, name: string) {
+  const value = html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
+  expect(value, `Missing ${name} field`).toBeTruthy();
+  return value!;
+}
+
 function demo() {
   let latest: { data: Uint8Array; etag: string } | null = null;
   const store: SnapshotStore = {
@@ -33,6 +39,18 @@ function demo() {
     return header.split(";")[0];
   }
   return { visit, login, store };
+}
+
+async function reviewedCart() {
+  const app = demo();
+  const cookie = await app.login("harbour@demo.example");
+  const csrf = hiddenInput(await (await app.visit("/cart", cookie)).text(), "csrf");
+  const add = await app.visit("/cart/add", cookie, { csrf, partNumber: "BRK-1042", previous: "0" });
+  expect(add.status).toBe(303);
+  const review = await app.visit("/cart/review", cookie, { csrf });
+  const html = await review.text();
+  expect(html).toContain("€46.80");
+  return { ...app, cookie, csrf, quote: hiddenInput(html, "quote") };
 }
 
 describe("hosted SQLite snapshots", () => {
@@ -82,5 +100,69 @@ describe("hosted SQLite snapshots", () => {
     const response = await visit("/login", "", { email: "harbour@demo.example", password });
     expect(response.status).toBe(503);
     expect(response.headers.has("set-cookie")).toBe(false);
+  });
+
+  it("returns one order across two simultaneous checkouts of the same quote", async () => {
+    const { visit, login, store, cookie, csrf, quote } = await reviewedCart();
+    const second = await login("harbour@demo.example");
+    const secondCsrf = hiddenInput(await (await visit("/cart", second)).text(), "csrf");
+
+    // Both browsers see the same version. The losing write must re-read the winner.
+    const read = store.read;
+    const original = await read();
+    let reads = 0;
+    store.read = async () => ++reads <= 2 ? original : read();
+    const [a, b] = await Promise.all([
+      visit("/cart/checkout", cookie, { csrf, quote }),
+      visit("/cart/checkout", second, { csrf: secondCsrf, quote }),
+    ]);
+    expect(reads).toBeGreaterThan(2);
+    expect([a.status, b.status]).toEqual([303, 303]);
+    const path = a.headers.get("location")!;
+    expect(path).toMatch(/^\/orders\/[a-f0-9-]{36}$/);
+    expect(b.headers.get("location")).toBe(path);
+    const history = await (await visit("/orders", second)).text();
+    expect(history.match(/href="\/orders\/[a-f0-9-]+"/g)).toEqual([`href="${path}"`]);
+    expect(await (await visit("/cart", cookie)).text()).toContain("Your cart is empty");
+    expect((await visit(path, await login("lee@demo.example"))).status).toBe(404);
+  });
+
+  it("requires a fresh review when staff publish a new list price", async () => {
+    const { visit, login, cookie, csrf, quote, store } = await reviewedCart();
+    const staff = await login("staff@ballykeel.example");
+    const staffCsrf = hiddenInput(await (await visit("/staff", staff)).text(), "csrf");
+    const csv = "part_number,description,list_price,stock\nBRK-1042,Front brake pads Ford Focus 2015-2018,60.00,22";
+    const body = new FormData();
+    body.set("csrf", staffCsrf);
+    body.set("catalogue", new File([csv], "parts.csv", { type: "text/csv" }));
+    const preview = await serveSnapshot(new Request(origin + "/staff/preview", {
+      method: "POST", headers: { origin, cookie: staff }, body,
+    }), store);
+    const previewId = hiddenInput(await preview.text(), "previewId");
+    expect((await visit("/staff/import", staff, { csrf: staffCsrf, previewId })).status).toBe(303);
+    const updated = await store.read();
+    const checkout = await visit("/cart/checkout", cookie, { csrf, quote });
+    expect(checkout.status).toBe(409);
+    expect(await checkout.text()).toContain("€54.00");
+    expect(await store.read()).toBe(updated);
+    expect(await (await visit("/orders", cookie)).text()).toContain("No orders here yet");
+  });
+
+  it("rejects privileged registration fields and gates new garages on staff approval", async () => {
+    const { visit, login } = demo();
+    const email = "garage@demo.example";
+    const form = { email, name: "Riverside Motors", password, confirm: password };
+    expect((await visit("/register", "", { ...form, role: "staff", tier: "Gold" })).status).toBe(400);
+    expect((await visit("/register", "", form)).status).toBe(303);
+    expect((await visit("/login", "", { email, password })).status).toBe(401);
+    const staff = await login("staff@ballykeel.example");
+    const pending = await (await visit("/staff/accounts?status=pending", staff)).text();
+    expect(pending).toContain(email);
+    const path = pending.match(/action="(\/staff\/accounts\/[a-f0-9-]{36})/)![1];
+    const approval = await visit(path, staff, { action: "approve", csrf: hiddenInput(pending, "csrf") });
+    expect(approval.status).toBe(303);
+    const garage = await login(email);
+    expect(await (await visit("/trade?q=BRK-1042", garage)).text()).toContain("€46.80");
+    expect((await visit("/staff/accounts", garage)).status).toBe(403);
   });
 });

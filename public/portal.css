@@ -1,0 +1,229 @@
+/* Signed-in navigation */
+.portal-nav { display: flex; align-self: stretch; gap: clamp(13px, 2vw, 29px); }
+.portal-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  color: #d7e7e1;
+  font-size: .9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  border-block: 3px solid transparent;
+}
+.portal-nav a:hover, .portal-nav a[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
+.cart-count {
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 20px;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--accent);
+  color: var(--dark);
+}
+.session-name { max-width: 15ch; }
+.button:disabled { background: #f0f3f1; color: #63726d; border-color: #d0dad4; cursor: not-allowed; }
+.button-danger { color: #883815; background: white; border-color: #ce9677; }
+.button-danger:hover { background: #fff3eb; }
+.back-link, .login-links a, .account-filter a, .buy-part a, .text-action {
+  font-size: .88rem;
+  font-weight: 650;
+  text-underline-offset: .24em;
+}
+.login-links { font-size: .88rem; text-align: center; }
+.login-links a { margin-left: 3px; }
+.password-field { position: relative; }
+.password-field input:not([type="hidden"], [type="checkbox"]) { padding-right: 68px; }
+.password-toggle {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  min-height: 39px;
+  width: 59px;
+  font-size: .81rem;
+  font-weight: 640;
+  color: var(--green);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+}
+.password-toggle:hover { background: #eff6ef; }
+.password-help { margin-top: -12px; }
+.forgot-password { justify-self: end; margin-top: -7px; font-size: .83rem; font-weight: 600; }
+.recovery-panel { margin-top: 18px; }
+.recovery-panel form { max-width: 470px; }
+#recovery-code {
+  display: block;
+  padding: 18px;
+  background: #e7f3e9;
+  border-radius: 9px;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.request-panel { display: grid; gap: 15px; max-width: 545px; padding: clamp(19px, 4vw, 36px); margin: 0 auto; }
+.request-panel h1 { font-size: clamp(1.7rem, 5vw, 2.15rem); }
+.request-panel .button, .order-side .button { width: 100%; }
+.demo-note { background: #eff5ee; padding: 12px; color: #385446; font-size: .84rem; border-radius: 8px; }
+.request-panel .feedback { margin-bottom: 0; }
+
+/* Catalogue actions */
+.list-columns, .part-row {
+  grid-template-columns: minmax(0, 1fr) 120px minmax(90px, auto) 128px;
+  gap: 15px;
+}
+.list-columns span:nth-child(3) { text-align: right; }
+.part-row { scroll-margin-block: 25vh; }
+.buy-part { display: grid; gap: 4px; justify-items: end; }
+.buy-part .button { padding: 7px 10px; min-height: 39px; gap: 6px; font-size: .82rem; }
+.buy-part a { font-size: .77rem; }
+.buy-part [role="status"] { color: var(--green); }
+.part-row:has([role="status"]) { background: #f0f8ef; }
+.buy-part .icon { width: 16px; }
+.part-price { overflow-wrap: anywhere; }
+
+/* Account and order panels */
+.portal-grid, .queue-grid, .basket-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.basket-layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 31%); }
+.queue-grid { margin-bottom: 18px; grid-template-columns: .92fr 1.08fr; align-items: stretch; }
+.queue-grid a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #bfd4c7;
+  border-radius: var(--radius);
+  background: #e6f0e9;
+  padding: 16px 21px;
+  font-weight: 640;
+  text-decoration: none;
+}
+.queue-grid a:hover { background: #dceade; }
+.queue-grid .icon { flex: none; }
+.queue-grid strong { margin-left: auto; font-size: 1.28rem; font-variant-numeric: tabular-nums; }
+.portal-panel { padding: clamp(16px, 2vw, 26px); overflow-wrap: anywhere; }
+.portal-panel > * + * { margin-top: 18px; }
+.portal-panel h2 { display: flex; align-items: center; gap: 8px; }
+.portal-panel h2 + .muted { margin-top: 6px; }
+.portal-panel .back-link { display: inline-block; }
+.portal-panel > .muted, .order-side > p { font-size: .93rem; }
+.facts { margin-bottom: 22px; }
+.facts div, .order-total { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+.facts div { padding: 12px 0; border-top: 1px solid var(--rule); font-size: .91rem; }
+.facts dt { flex: none; color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.account-filter, .row-actions, .cart-edit, .status-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.account-filter { align-items: end; gap: 14px; }
+.account-filter a { padding-block: 12px; }
+.account-filter .field:first-child { flex: 1 1 200px; }
+.account-filter .field:nth-child(2) { flex: 0 1 190px; }
+.portal-list { list-style: none; padding: 0; margin-bottom: 0; }
+.portal-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  padding-block: 17px;
+  gap: 14px;
+  border-top: 1px solid var(--rule);
+}
+.portal-list > li:last-child { padding-bottom: 0; }
+.portal-list .account-row, .portal-list .order-row { grid-template-columns: minmax(0, 1fr) 110px 110px 180px; }
+.account-row > :not(:first-child), .order-row > :not(:first-child) { justify-self: end; font-size: .86rem; }
+.row-actions .button, .cart-edit .button { padding: 8px 11px; font-size: .84rem; min-height: 40px; }
+.account-name, .line-name, .order-reference { display: grid; justify-items: start; gap: 3px; }
+.account-name span, .line-name span:not(.part-code), .order-reference span, .order-reference > time {
+  color: var(--muted);
+  font-size: .85rem;
+}
+.state { display: inline-block; padding: 4px 11px; border-radius: 30px; font-size: .84rem; font-weight: 650; }
+.state-active, .state-ready { color: #105039; background: #e1f3e7; }
+.state-pending, .state-submitted { color: #79470a; background: #fff0d6; }
+.state-suspended, .state-cancelled { color: #86321e; background: #fcece5; }
+.state-collected { color: #314c6b; background: #e6eff9; }
+.status-tabs a { text-decoration: none; font-size: .9rem; font-weight: 600; border-radius: 8px; padding: 9px 13px; }
+.status-tabs a:hover { background: #e6f0e9; }
+.status-tabs a[aria-current] { background: var(--green-deep); color: white; }
+.cart-edit input[type="number"] { width: 70px; padding: 8px; min-height: 41px; }
+.cart-edit.edited .button { background: var(--green); color: white; }
+.page-heading, .customer-name, .portal-panel { overflow-wrap: anywhere; }
+@media (min-width: 971px) and (min-height: 620px) {
+  .basket-layout .order-side { position: sticky; top: 18px; }
+}
+.text-action { color: #873e23; border: 0; padding: 9px 3px; background: transparent; text-decoration: underline; }
+.order-cost { line-height: 1.3; color: var(--muted); text-align: right; }
+.order-cost strong { display: block; color: var(--ink); font-size: 1rem; }
+.order-title span { font-size: .55em; letter-spacing: -.025em; color: var(--muted); overflow-wrap: anywhere; }
+.order-total { border-block: 1px solid var(--rule); padding: 14px 0; flex-wrap: wrap; gap: 5px 12px; font-size: .9rem; }
+.order-total strong { font-size: 1.4rem; letter-spacing: -.025em; }
+.line-total { min-width: 5.2rem; text-align: right; }
+.line-problem { grid-column: 1 / -1; color: #873e23; font-size: .88rem; }
+.empty-state .button { margin-top: 18px; }
+
+@media (max-width: 1150px) {
+  .list-columns, .part-row { grid-template-columns: minmax(0, 1fr) 106px auto 100px; gap: 12px; padding-inline: 15px; }
+  .buy-part .icon { display: none; }
+  .part-detail { gap: 9px; }
+  .part-price strong { font-size: 1.07rem; }
+  .part-category { display: block; }
+  .part-category::before { content: none; }
+  .portal-nav a { font-size: .85rem; gap: 5px; }
+}
+@media (max-width: 970px) {
+  .masthead-inner:has(.portal-nav) { flex-wrap: wrap; gap: 0 12px; padding-top: 10px; }
+  .portal-nav { width: 100%; order: 1; margin-top: 5px; gap: 10px; justify-content: space-between; }
+  .queue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-grid a { gap: 8px; padding: 14px; font-size: .92rem; }
+  .portal-list .cart-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cart-edit { grid-row: 2; grid-column: 1 / -1; }
+  .portal-list .account-row, .portal-list .order-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+}
+@media (max-width: 760px) {
+  .basket-layout, .portal-grid, .queue-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .portal-list .order-row, .portal-list .account-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .portal-list .account-row > :nth-child(3), .portal-list .order-row > :nth-child(3) { justify-self: start; text-align: left; }
+  .order-cost strong { display: inline; }
+  .status-tabs { gap: 3px; }
+  .status-tabs a { font-size: .84rem; padding: 9px; }
+}
+@media (max-width: 680px) {
+  .list-columns { display: none; }
+  .part-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 9px; padding: 14px; }
+  .part-detail { grid-column: 1 / -1; }
+  .part-category { display: inline; }
+  .part-category::before { content: "·"; }
+  .buy-part .button { min-height: 40px; padding-inline: 9px; }
+  .portal-nav a { font-size: .81rem; }
+  .portal-nav .icon { display: none; }
+  .account-filter { gap: 10px; }
+  .account-filter .field:nth-child(2) { flex: 1 1 160px; }
+  .account-filter :is(.button, a) { font-size: .84rem; }
+  .order-title span { display: block; margin-top: 6px; font-size: .47em; }
+  .account-name span, .order-reference span { font-size: .78rem; }
+  .cart-edit { flex-wrap: wrap; }
+  .line-total { min-width: 0; }
+}
+@media (max-width: 480px) {
+  .session-name { display: none; }
+  .portal-nav { gap: 3px; }
+  .portal-nav a { font-size: clamp(.72rem, 3.25vw, .81rem); gap: 3px; }
+  .cart-count { min-width: 16px; font-size: .7rem; padding: 2px 4px; }
+  .account-filter .field:first-child, .account-filter .field:nth-child(2) { flex-basis: 100%; }
+  .portal-list .order-row, .portal-list .account-row { gap: 10px; }
+  .account-name, .order-reference { grid-column: 1 / -1; }
+  .account-row .row-actions, .order-row .button { grid-column: 1 / -1; justify-self: stretch; }
+  .row-actions .button { flex: 1; }
+  .portal-list .account-row .tier, .portal-list .order-row .order-cost { justify-self: end; }
+  .account-row .state, .order-row .state { justify-self: start; }
+  .order-title { font-size: 1.86rem; }
+  .part-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .buy-part { grid-column: 1 / -1; justify-items: stretch; text-align: center; }
+  .buy-part .icon { display: block; }
+  .portal-list .receipt-line { gap: 9px; }
+}

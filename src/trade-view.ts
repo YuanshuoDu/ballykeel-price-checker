@@ -5,7 +5,10 @@ import { icon } from './icons.js';
 import type { Tier } from './pricing.js';
 import { searchLink, sorts, type CatalogueCounts, type Filters, type SearchPage, type TradePart } from './search.js';
 
-export type TradePage = { name: string; tier: Tier; filters: Filters; results: SearchPage };
+export type TradePage = {
+  name: string; tier: Tier; csrf: string; filters: Filters; results: SearchPage;
+  cartCount: number; quantities: Map<string, number>; added: string;
+};
 
 function pagination(filters: Filters, { page, pages }: SearchPage): string {
   if (pages <= 1) return '';
@@ -139,8 +142,10 @@ function highlight(value: string, query: string): string {
   return fragments.map((text, i) => i % 2 ? `<mark>${h(text)}</mark>` : h(text)).join('');
 }
 
-function partRow(part: TradePart, filters: Filters): string {
-  return `<li class="part-row">
+function partRow(part: TradePart, { filters, csrf, quantities, added }: TradePage): string {
+  const quantity = quantities.get(part.partNumber) ?? 0;
+  const selected = added === part.partNumber && quantity > 0;
+  return `<li class="part-row" id="part-${h(part.partNumber)}">
     <div class="part-detail">
       <div class="part-symbol">${icon(part.category)}</div>
       <div>
@@ -151,6 +156,16 @@ function partRow(part: TradePart, filters: Filters): string {
     </div>
     <div class="part-stock"><span class="stock ${part.inStock ? 'stock-available' : 'stock-empty'}">${part.inStock ? 'In stock' : 'Out of stock'}</span></div>
     <div class="part-price"><strong>${euros(part.priceCents)}</strong><span>ex VAT</span></div>
+    <form method="post" action="/cart/add" class="buy-part">
+      <input type="hidden" name="csrf" value="${h(csrf)}">
+      <input type="hidden" name="partNumber" value="${h(part.partNumber)}">
+      <input type="hidden" name="previous" value="${quantity}">
+      <input type="hidden" name="filters" value="${h(searchLink(filters).split('?')[1] ?? '')}">
+      <button class="button button-secondary" type="submit"${!part.inStock || quantity >= 99 ? ' disabled' : ''}>
+        ${icon('cart')} Add to cart
+      </button>
+      ${quantity ? `<a href="/cart"${selected ? ' role="status"' : ''}>${selected ? 'Added · ' : ''}${quantity} in cart</a>` : ''}
+    </form>
   </li>`;
 }
 
@@ -169,8 +184,8 @@ function catalogue(data: TradePage): string {
       <p class="muted">${range}${total} ${total === 1 ? 'match' : 'matches'}</p>
     </div>
     <div class="panel catalogue-list">
-      <div class="list-columns" aria-hidden="true"><span>Part</span><span>Availability</span><span>Your price</span></div>
-      <ul class="part-list">${parts.map(part => partRow(part, filters)).join('')}</ul>
+      <div class="list-columns" aria-hidden="true"><span>Part</span><span>Availability</span><span>Your price</span><span></span></div>
+      <ul class="part-list">${parts.map(part => partRow(part, data)).join('')}</ul>
     </div>
     ${pagination(filters, results)}
   </section>`;

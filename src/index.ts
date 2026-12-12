@@ -1,3 +1,7 @@
+import { accountDirectory, profile, recover, registration } from "./account-routes.js";
+import { cartCount, getCart } from "./commerce.js";
+import { cartRoute, ordersRoute } from "./commerce-routes.js";
+import { field, page, pageHeaders, readForm, redirect, RequestError, requireOrigin } from "./http.js";
 import { authenticate, countLoginAttempt, endSession, equalToken, readSession, startSession } from "./auth.js";
 import type { Session } from "./auth.js";
 import type { Database } from "./database.js";
@@ -26,97 +30,27 @@ interface Customer {
   tier: Tier;
 }
 
-class RequestError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(message);
-  }
-}
-
-const pageHeaders = {
-  "Cache-Control": "private, no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-  "Content-Type": "text/html; charset=utf-8",
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "X-Robots-Tag": "noindex, nofollow",
-};
-
 const notices: Record<string, string> = {
   imported: "Catalogue updated. Trade accounts now see the new parts and prices.",
   restored: "Catalogue restored to its state before the last import.",
   tier: "Price level saved. The new pricing applies to the garage immediately.",
 };
 
-function page(html: string, status = 200): Response {
-  return new Response(html, { status, headers: pageHeaders });
-}
-
-export function signInPage(method: string): Response {
-  return new Response(method === "HEAD" ? null : loginView({ demo: true }), { headers: pageHeaders });
-}
-
-function redirect(location: string, cookie?: string): Response {
-  const headers = new Headers(pageHeaders);
-  headers.set("Location", location);
-  if (cookie) headers.set("Set-Cookie", cookie);
-  return new Response(null, { status: 303, headers });
+export function signInPage(method: string, notice?: string | null): Response {
+  const message = notice === "requested" ? "New requests are awaiting staff approval. Sign in once your garage has been approved."
+    : notice === "password" ? "Password changed. Sign in again on each device." : undefined;
+  return new Response(method === "HEAD" ? null : loginView({ demo: true, notice: message }), { headers: pageHeaders });
 }
 
 function landing(session: Session): string {
   return session.user.role === "staff" ? "/staff" : "/trade";
 }
 
-function requireOrigin(request: Request, url: URL) {
-  if (request.headers.get("Origin") !== url.origin) {
-    throw new RequestError(403, "This action must be submitted from the Ballykeel portal.");
-  }
-}
-
-async function readForm(request: Request, maxBytes: number): Promise<FormData> {
-  const contentType = request.headers.get("Content-Type") ?? "";
-  if (!/^(application\/x-www-form-urlencoded|multipart\/form-data)(?:\s*;|$)/i.test(contentType)) {
-    throw new RequestError(400, "Submit the form again using the appropriate fields.");
-  }
-
-  if (!request.body) throw new RequestError(400, "The form was empty.");
-  if (Number(request.headers.get("Content-Length")) > maxBytes) {
-    throw new RequestError(413, "The form or file is too large.");
-  }
-
-  const bytes = new Uint8Array(maxBytes);
-  const reader = request.body.getReader();
-  let length = 0;
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      if (length + chunk.value.length > maxBytes) {
-        await reader.cancel();
-        throw new RequestError(413, "The form or file is too large.");
-      }
-      bytes.set(chunk.value, length);
-      length += chunk.value.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  try {
-    return await new Response(bytes.subarray(0, length), { headers: { "Content-Type": contentType } }).formData();
-  } catch {
-    throw new RequestError(400, "The form could not be read. Try submitting it again.");
-  }
-}
-
-function field(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === "string" ? value : "";
-}
-
 async function login(db: Database, request: Request): Promise<Response> {
   const form = await readForm(request, 4096);
   const email = field(form, "email").trim().toLowerCase();
   const password = field(form, "password");
-  const invalidMessage = "The email or password was incorrect. Please try again.";
+  const invalidMessage = "Check your email and password. Your account must also be active and approved.";
   if (!email || email.length > 254 || !password || password.length > 128) {
     return page(loginView({ demo: true, email: email.slice(0, 254), error: invalidMessage }), 401);
   }
@@ -128,8 +62,8 @@ async function login(db: Database, request: Request): Promise<Response> {
   }
 
   const user = await authenticate(db, email, password);
-  if (!user) return page(loginView({ demo: true, email, error: invalidMessage }), 401);
-  const cookie = await startSession(db, request, user.id, attempt);
+  const cookie = user && await startSession(db, request, user, attempt);
+  if (!user || !cookie) return page(loginView({ demo: true, email, error: invalidMessage }), 401);
   return redirect(user.role === "staff" ? "/staff" : "/trade", cookie);
 }
 
@@ -138,14 +72,20 @@ async function staffDashboard(
   session: Session,
   options: { notice?: string; error?: string; status?: number } = {},
 ): Promise<Response> {
-  const [customers, status] = await Promise.all([
-    db.prepare("SELECT id, name, email, tier FROM users WHERE role = 'trade' ORDER BY name").all<Customer>(),
+  const [customers, status, queue] = await Promise.all([
+    db.prepare("SELECT id, name, email, tier FROM users WHERE role = 'trade' AND status = 'active' ORDER BY name").all<Customer>(),
     getCatalogueStatus(db),
+    db.prepare(`
+      SELECT (SELECT count(*) FROM users WHERE status = 'pending') AS pending,
+        (SELECT count(*) FROM orders WHERE status = 'Submitted') AS submitted
+    `).first<{ pending: number; submitted: number }>(),
   ]);
   return page(staffView({
     name: session.user.name,
     csrf: session.csrf,
     customers: customers.results,
+    pending: queue?.pending,
+    submitted: queue?.submitted,
     partCount: status.partCount,
     catalogueRevision: status.revision,
     canUndo: status.undoAvailable,
@@ -213,7 +153,7 @@ async function staffAction(
       throw new RequestError(400, "Open the staff dashboard and select a valid price level.");
     }
     const result = await db.prepare(
-      "UPDATE users SET tier = ? WHERE id = ? AND role = 'trade' AND tier = ?",
+      "UPDATE users SET tier = ? WHERE id = ? AND role = 'trade' AND status = 'active' AND tier = ?",
     ).bind(tier, customerId, previousTier).run();
     if (!result.meta.changes) {
       return staffDashboard(db, session, {
@@ -235,40 +175,60 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   const { pathname, searchParams } = url;
   const method = request.method === "HEAD" ? "GET" : request.method;
 
-  if (method === "POST" && pathname === "/login") {
-    requireOrigin(request, url);
-    return login(db, request);
-  }
-
-  const customerId = /^\/staff\/customers\/([a-z0-9-]{1,60})\/tier$/.exec(pathname)?.[1];
-  const staffPost = method === "POST" && (
-    ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname) || !!customerId
-  );
-  const logout = method === "POST" && pathname === "/logout";
-  const staffPage = pathname === "/staff" || pathname === "/staff/sample.csv";
-  if (!(method === "GET" && (pathname === "/" || pathname === "/trade" || staffPage)) && !staffPost && !logout) {
-    throw new RequestError(404, "This page could not be found.");
-  }
+  const post = method === "POST";
+  if (method !== "GET" && !post) throw new RequestError(405, "This method is unavailable.");
+  if (post) requireOrigin(request, url);
+  if (post && pathname === "/login") return login(db, request);
 
   const session = await readSession(db, request);
-  if (pathname === "/") return session ? redirect(landing(session)) : signInPage(request.method);
-  if (!session) return redirect("/");
-  if ((staffPage || staffPost) && session.user.role !== "staff") {
-    throw new RequestError(403, "This page is available to Ballykeel staff.");
+  if (pathname === "/register" || pathname === "/recover") {
+    if (session) return redirect(landing(session));
+    const handler = pathname === "/register" ? registration : recover;
+    return handler(db, request, post ? await readForm(request, 8192) : undefined);
   }
-  if (pathname === "/trade" && session.user.role !== "trade") {
-    throw new RequestError(403, "This page is available to trade accounts.");
+  if (!post && pathname === "/") return session ? redirect(landing(session)) : signInPage(request.method, searchParams.get("notice"));
+
+  const staffPath = pathname === "/staff" || pathname.startsWith("/staff/");
+  const tierId = /^\/staff\/customers\/([a-z0-9-]{1,60})\/tier$/.exec(pathname)?.[1];
+  const accountId = /^\/staff\/accounts\/([a-z0-9-]{1,60})$/.exec(pathname)?.[1];
+  const orderId = /^\/(?:staff\/)?orders\/([a-f0-9-]{36})(?:\/status)?$/.exec(pathname)?.[1];
+  const orders = post ? orderId && pathname.endsWith("/status")
+    : pathname === "/orders" || pathname === "/staff/orders" || (orderId && !pathname.endsWith("/status"));
+  const cart = post ? ["/cart/add", "/cart/update", "/cart/remove", "/cart/review", "/cart/checkout"].includes(pathname)
+    : pathname === "/cart" || pathname === "/cart/review";
+  const account = post ? ["/account/password", "/account/sessions", "/account/recovery"].includes(pathname) : pathname === "/account";
+  const directory = post ? !!accountId : pathname === "/staff/accounts";
+  const catalogue = post ? !!tierId || ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname)
+    : pathname === "/staff" || pathname === "/staff/sample.csv" || pathname === "/trade";
+  const logout = post && pathname === "/logout";
+  if (!cart && !account && !directory && !orders && !catalogue && !logout) {
+    throw new RequestError(404, "This page could not be found.");
+  }
+  if (!session) return redirect("/");
+  const staff = session.user.role === "staff";
+  if (!logout && !account && staff !== staffPath) {
+    throw new RequestError(403, staffPath ? "This page is available to Ballykeel staff." : "This page is available to trade accounts.");
   }
 
-  if (method === "POST") {
-    requireOrigin(request, url);
-    const form = await readForm(request, pathname === "/staff/preview" ? MAX_CATALOGUE_BYTES + 8192 : 4096);
+  let form: FormData | undefined;
+  if (post) {
+    form = await readForm(request, pathname === "/staff/preview" ? MAX_CATALOGUE_BYTES + 8192 : 8192);
     if (!equalToken(field(form, "csrf"), session.csrf)) {
       throw new RequestError(403, "Open the portal again before repeating this action.");
     }
     if (logout) return redirect("/", await endSession(db, request, session));
-    return staffAction(db, session, pathname, form, customerId);
   }
+
+  if (directory) return accountDirectory(db, session, url, accountId, form);
+  if (account) {
+    return profile(db, request, session, {
+      name: session.user.name, csrf: session.csrf, current: "/account",
+      cartCount: staff ? undefined : await cartCount(db, session.user.id),
+    }, url, form);
+  }
+  if (cart) return cartRoute(db, session, url, form);
+  if (orders) return ordersRoute(db, session, url, orderId, form);
+  if (form) return staffAction(db, session, pathname, form, tierId);
   if (pathname === "/staff") {
     const code = searchParams.get("notice") ?? "";
     return staffDashboard(db, session, { notice: Object.hasOwn(notices, code) ? notices[code] : undefined });
@@ -297,12 +257,14 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     const choices = results.parts.map(({ partNumber, description }) => ({ partNumber, description }));
     return Response.json(choices, { headers: { ...pageHeaders, "Content-Type": "application/json; charset=utf-8" } });
   }
+  const cartData = await getCart(db, session.user.id);
   const response = page(tradeView({
     name: session.user.name, tier: session.user.tier, csrf: session.csrf, filters, results,
+    cartCount: cartData.itemCount,
+    quantities: new Map(cartData.items.map(item => [item.partNumber, item.quantity])),
+    added: searchParams.get("added") ?? "",
   }), results.error ? 400 : 200);
-  // Only the trade page needs script and same-origin fetch access for autocomplete.
-  response.headers.set("Content-Security-Policy",
-    pageHeaders["Content-Security-Policy"] + "; script-src 'self'; connect-src 'self'");
+  response.headers.set("Content-Security-Policy", pageHeaders["Content-Security-Policy"] + "; connect-src 'self'");
   return response;
 }
 

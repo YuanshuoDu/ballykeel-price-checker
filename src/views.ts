@@ -4,14 +4,29 @@ import type { CataloguePreview, PartChange } from './catalogue.js';
 import { icon } from './icons.js';
 import { discount, TIERS, type Tier } from './pricing.js';
 
-type SignedIn = { name: string; csrf: string };
+export type SignedIn = { name: string; csrf: string; cartCount?: number; current?: string };
 type Customer = { id: string; name: string; email: string; tier: Tier };
 
-function csrfField(csrf: string): string {
+export function csrfField(csrf: string): string {
   return `<input type="hidden" name="csrf" value="${h(csrf)}">`;
 }
 
-function page(title: string, content: string, session?: SignedIn, area?: string): string {
+function navigation({ current, cartCount }: SignedIn): string {
+  const staff = cartCount === undefined;
+  const active = current ?? (staff ? '/staff' : '/trade');
+  const link = (href: string, label: string, symbol: 'grid' | 'orders' | 'user' | 'cart') =>
+    `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>
+      ${icon(symbol)}${label}${symbol === 'cart' ? ` <span class="cart-count">${cartCount}</span>` : ''}
+    </a>`;
+  return `<nav class="portal-nav" aria-label="Main">
+    ${staff
+      ? link('/staff', 'Dashboard', 'grid') + link('/staff/accounts', 'Accounts', 'user') + link('/staff/orders', 'Orders', 'orders')
+      : link('/trade', 'Catalogue', 'grid') + link('/cart', 'Cart', 'cart') + link('/orders', 'Orders', 'orders')}
+    ${link('/account', 'My account', 'user')}
+  </nav>`;
+}
+
+export function page(title: string, content: string, session?: SignedIn, area?: string): string {
   return `<!doctype html>
 <html lang="en-IE">
 <head>
@@ -22,6 +37,7 @@ function page(title: string, content: string, session?: SignedIn, area?: string)
   <title>${h(title)} | Ballykeel Motor Factors</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -31,6 +47,7 @@ function page(title: string, content: string, session?: SignedIn, area?: string)
         <img src="/mark.svg" alt="" width="44" height="44">
         <span><strong>Ballykeel</strong><small>Motor Factors</small></span>
       </a>
+      ${session ? navigation(session) : ''}
       ${session ? `<div class="session">
         <span class="session-name">${h(session.name)}</span>
         <form action="/logout" method="post">
@@ -46,7 +63,7 @@ function page(title: string, content: string, session?: SignedIn, area?: string)
 </html>`;
 }
 
-function feedback(message: string, kind: 'error' | 'success'): string {
+export function feedback(message: string, kind: 'error' | 'success'): string {
   return `<p class="feedback feedback-${kind}" role="${kind === 'error' ? 'alert' : 'status'}">${h(message)}</p>`;
 }
 
@@ -54,14 +71,15 @@ export function loginView({
   error,
   email,
   demo,
-}: { error?: string; email?: string; demo?: boolean } = {}): string {
+  notice,
+}: { error?: string; email?: string; demo?: boolean; notice?: string } = {}): string {
   return page('Sign in', `
     <div class="login-layout">
       <section class="login-intro" aria-labelledby="login-intro-title">
         <div class="intro-content">
           <p class="intro-label">Trade portal</p>
           <h1 id="login-intro-title">Trade price <span>checker</span></h1>
-          <p>Find parts, check stock and see your garage’s trade prices.</p>
+          <p>Find parts, check trade prices and order for collection.</p>
         </div>
       </section>
       <section class="panel login-panel" aria-labelledby="login-title">
@@ -69,6 +87,7 @@ export function loginView({
           <h2 id="login-title">Sign in</h2>
           <p class="muted">Use your garage or staff account.</p>
         </div>
+        ${notice ? feedback(notice, 'success') : ''}
         ${error ? feedback(error, 'error') : ''}
         <form class="stack" action="/login" method="post">
           <div class="field">
@@ -79,8 +98,11 @@ export function loginView({
             <label for="password">Password</label>
             <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
           </div>
+          <a class="forgot-password" href="/recover">Forgot password?</a>
           <button class="button button-primary" type="submit">Sign in ${icon('arrow')}</button>
         </form>
+        <div class="login-links">New to Ballykeel? <a href="/register">Request trade account</a></div>
+        <script src="/passwords.js" defer></script>
         ${demo ? `<p class="login-hint">${icon('lock')} Demo logins are in the project README.</p>` : ''}
       </section>
     </div>`, undefined, demo ? 'Demo · Sample data' : 'Trade portal');
@@ -99,6 +121,8 @@ export function staffView({
   error,
   canUndo,
   catalogueRevision,
+  pending = 0,
+  submitted = 0,
 }: SignedIn & {
   customers: readonly Customer[];
   partCount: number;
@@ -106,21 +130,27 @@ export function staffView({
   error?: string;
   canUndo?: boolean;
   catalogueRevision?: number;
+  pending?: number;
+  submitted?: number;
 }): string {
   return page('Staff dashboard', `
     <div class="page-heading">
       <h1>Staff dashboard</h1>
-      <p>Manage the parts catalogue and trade price levels.</p>
+      <p>Manage the catalogue, garage accounts and collection orders.</p>
     </div>
     ${notice ? feedback(notice, 'success') : ''}
     ${error ? feedback(error, 'error') : ''}
+    <div class="queue-grid">
+      <a href="/staff/accounts?status=pending">${icon('user')} <span>Pending account requests</span> <strong>${pending}</strong> ${icon('arrow')}</a>
+      <a href="/staff/orders?status=Submitted">${icon('orders')} <span>Orders to prepare</span> <strong>${submitted}</strong> ${icon('arrow')}</a>
+    </div>
     <div class="staff-grid">
       <section class="panel staff-panel" aria-labelledby="catalogue-title">
         <div class="section-heading">
           <h2 id="catalogue-title">Parts catalogue</h2>
           <span class="count">${h(partCount)} ${partCount === 1 ? 'part' : 'parts'} live</span>
         </div>
-        <p class="muted">Check price and stock changes before they go live.</p>
+        <p class="muted">Review prices and stock before publishing. Placing or cancelling an order ends the undo window.</p>
         <form action="/staff/preview" method="post" enctype="multipart/form-data" class="stack">
           ${csrfField(csrf)}
           <div class="field">
@@ -152,7 +182,7 @@ export function staffView({
       </section>
       <section class="panel staff-panel" aria-labelledby="customers-title">
         <div class="section-heading">
-          <h2 id="customers-title">Trade accounts</h2>
+          <h2 id="customers-title">Active trade accounts</h2>
           <span class="count">${h(customers.length)} ${customers.length === 1 ? 'account' : 'accounts'}</span>
         </div>
         <p class="muted">${TIERS.map((tier) => `${tier} ${discount[tier]}%`).join(' · ')} off list price.</p>

@@ -15,13 +15,16 @@ async function migrate(sqlite: DatabaseSync, fresh: boolean) {
   // Snapshots from the original release contain the first two migrations
   // but predate the use of SQLite's user_version field.
   const version = Number(sqlite.prepare("PRAGMA user_version").get()?.user_version);
-  if (version >= 3) return;
+  if (version >= 6) return;
   const files = fresh ? ["0001_schema.sql", "0002_demo_data.sql"] : [];
-  files.push("0003_search_examples.sql");
+  if (version < 3) files.push("0003_search_examples.sql");
+  if (version < 4) files.push("0004_accounts.sql");
+  if (version < 5) files.push("0005_commerce.sql");
+  files.push("0006_recovery.sql");
   for (const file of files) {
     sqlite.exec(await readFile(join(process.cwd(), "migrations", file), "utf8"));
   }
-  sqlite.exec("PRAGMA user_version = 3");
+  sqlite.exec("PRAGMA user_version = 6");
 }
 
 function changes(sqlite: DatabaseSync) {
@@ -31,7 +34,7 @@ function changes(sqlite: DatabaseSync) {
 export async function serveSnapshot(request: Request, store: SnapshotStore): Promise<Response> {
   if ((request.method === "HEAD" || request.method === "GET") &&
       new URL(request.url).pathname === "/" && !request.headers.get("Cookie")) {
-    return signInPage(request.method);
+    return signInPage(request.method, new URL(request.url).searchParams.get("notice"));
   }
 
   const dir = await mkdtemp(join(tmpdir(), "ballykeel-"));

@@ -1,0 +1,94 @@
+import type { Session } from './auth.js';
+import {
+  cartCount, changeCart, checkout, CommerceError, getCart, getOrder, isOrderStatus, listOrders, quoteCart, updateOrder,
+} from './commerce.js';
+import { cartView, ordersView, orderView, reviewView } from './commerce-views.js';
+import type { Database } from './database.js';
+import { field, page, redirect, RequestError } from './http.js';
+import { readFilters, searchLink } from './search.js';
+
+const statuses = { forbidden: 403, not_found: 404, invalid: 422, conflict: 409 };
+
+function quantity(form: FormData, name: string) {
+  const value = field(form, name);
+  if (!/^(?:0|[1-9][0-9]?)$/.test(value)) {
+    throw new CommerceError('invalid', 'Check the quantity and try again.');
+  }
+  return Number(value);
+}
+
+export async function cartRoute(db: Database, session: Session, url: URL, form?: FormData) {
+  const { user, csrf } = session;
+  const header = { name: user.name, csrf, current: '/cart' };
+  const path = url.pathname;
+  let problem: CommerceError | undefined;
+  if (!form && path === '/cart/review') return redirect('/cart');
+  if (form) {
+    try {
+      if (path === '/cart/review') {
+        const cart = await quoteCart(db, user.id);
+        return page(reviewView({ ...header, cartCount: cart.itemCount }, cart));
+      }
+      if (path === '/cart/checkout') {
+        const id = await checkout(db, user.id, field(form, 'quote'));
+        return redirect('/orders/' + id);
+      }
+      const code = field(form, 'partNumber');
+      const previous = quantity(form, 'previous');
+      if (path === '/cart/add') {
+        await changeCart(db, user.id, code, 'add', 1, previous);
+        // Return only to our own catalogue, with validated search parameters.
+        const filters = readFilters(new URLSearchParams(field(form, 'filters')));
+        const target = new URL(searchLink(filters), url);
+        target.searchParams.set('added', code);
+        return redirect(target.pathname + target.search + '#part-' + encodeURIComponent(code));
+      }
+      if (path === '/cart/remove') {
+        await changeCart(db, user.id, code, 'remove', undefined, previous);
+        return redirect('/cart?notice=removed');
+      }
+      await changeCart(db, user.id, code, 'set', quantity(form, 'quantity'), previous);
+      return redirect('/cart?notice=updated');
+    } catch (error) {
+      if (!(error instanceof CommerceError)) throw error;
+      if (error.code === 'forbidden') throw new RequestError(403, error.message);
+      problem = error;
+    }
+  }
+  const cart = await getCart(db, user.id);
+  const code = url.searchParams.get('notice');
+  const notice = code === 'updated' ? 'Quantity updated.' : code === 'removed' ? 'Part removed from your cart.' : undefined;
+  return page(cartView({ ...header, cartCount: cart.itemCount }, cart, {
+    error: problem?.message, notice: problem ? undefined : notice,
+  }), problem ? statuses[problem.code] : 200);
+}
+
+export async function ordersRoute(db: Database, session: Session, url: URL, orderId?: string, form?: FormData) {
+  const { user, csrf } = session;
+  const staff = user.role === 'staff';
+  const base = staff ? '/staff/orders' : '/orders';
+  const header = { name: user.name, csrf, current: base, cartCount: staff ? undefined : await cartCount(db, user.id) };
+  if (!orderId) {
+    const filter = url.searchParams.get('status') ?? '';
+    const status = isOrderStatus(filter) ? filter : undefined;
+    const orders = await listOrders(db, user.id, { status, page: Number(url.searchParams.get('page')) });
+    return page(ordersView(header, orders, status));
+  }
+  let problem: CommerceError | undefined;
+  if (form) {
+    const previous = field(form, 'previousStatus');
+    const target = field(form, 'status');
+    if (!isOrderStatus(previous) || !isOrderStatus(target)) throw new RequestError(400, 'Check the order status.');
+    try {
+      await updateOrder(db, user.id, orderId, previous, target);
+      return redirect(base + '/' + orderId);
+    } catch (error) {
+      if (!(error instanceof CommerceError)) throw error;
+      if (error.code !== 'conflict') throw new RequestError(statuses[error.code], error.message);
+      problem = error;
+    }
+  }
+  const order = await getOrder(db, user.id, orderId);
+  if (!order) throw new RequestError(404, 'That order could not be found.');
+  return page(orderView(header, order, problem?.message), problem ? 409 : 200);
+}

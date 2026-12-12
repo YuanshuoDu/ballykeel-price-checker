@@ -58,13 +58,33 @@ describe("hosted search catalogue migration", () => {
   it("initialises all 40 parts and four accounts and avoids invalidating reviews on a no-op migration", async () => {
     await staffLogin();
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
       expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(40);
       expect(db.prepare("SELECT count(*) AS n FROM users").get()?.n).toBe(4);
       const state = db.prepare("SELECT revision, undo_available FROM catalogue_state");
       expect(state.get()).toEqual({ revision: 1, undo_available: 0 });
       db.exec(readFileSync("migrations/0003_search_examples.sql", "utf8"));
       expect(state.get()).toEqual({ revision: 1, undo_available: 0 });
+    });
+  });
+
+  it("upgrades a version 3 demo without reseeding removed parts or losing the existing garage", async () => {
+    inspect(db => {
+      for (const migration of ["0001_schema", "0002_demo_data", "0003_search_examples"]) {
+        db.exec(readFileSync("migrations/" + migration + ".sql", "utf8"));
+      }
+      db.exec("PRAGMA user_version = 3; UPDATE users SET tier = 'Gold' WHERE id = 'lee'; DELETE FROM parts WHERE part_number = 'BRK-1043';");
+    });
+    const response = await visit("/login", "", { email: "lee@demo.example", password: "BallykeelDemo2026!" });
+    expect(response.status).toBe(303);
+    const cookie = response.headers.get("set-cookie")!.split(";")[0];
+    expect(await (await visit("/cart", cookie)).text()).toContain("Your cart is empty");
+    expect(await (await visit("/orders", cookie)).text()).toContain("No orders here yet");
+    inspect(db => {
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+      expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(39);
+      expect(db.prepare("SELECT tier, status FROM users WHERE id = 'lee'").get()).toEqual({ tier: 'Gold', status: 'active' });
+      expect(db.prepare("SELECT count(*) AS n FROM recovery_codes").get()?.n).toBe(0);
     });
   });
 
@@ -93,7 +113,7 @@ describe("hosted search catalogue migration", () => {
     expect(writes).toBe(1);
     expect(await (await visit("/trade?q=BRK-1043", cookie)).text()).toContain("€80.00");
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
       expect(db.prepare("SELECT revision, undo_available FROM catalogue_state").get())
         .toEqual({ revision: 9, undo_available: 1 });
     });

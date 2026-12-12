@@ -9,7 +9,10 @@
   },
   "rewrites": [
     { "source": "/", "destination": "/api/portal" },
-    { "source": "/(login|logout|trade|staff)", "destination": "/api/portal" },
+    { "source": "/(login|logout|register|recover|trade|staff|account|cart|orders)", "destination": "/api/portal" },
+    { "source": "/account/:path*", "destination": "/api/portal" },
+    { "source": "/cart/:path*", "destination": "/api/portal" },
+    { "source": "/orders/:path*", "destination": "/api/portal" },
     { "source": "/staff/:path*", "destination": "/api/portal" }
   ]
 }

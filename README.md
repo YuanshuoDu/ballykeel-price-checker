@@ -1,6 +1,6 @@
 # Ballykeel Parts Portal
 
-A trade price checker for a fictional motor factors in Munster. Garages sign in to look up their ex-VAT prices and stock availability. Staff can update the catalogue and change trade price levels.
+A trade portal for a fictional motor factors in Munster. Garages search parts at their own prices and place collection orders. Staff review account requests, set trade price levels, manage stock and process orders.
 
 [Open the live demo](https://ballykeel-price-checker.vercel.app/) · [Demo accounts](#demo-accounts) · [Reply to Mary](docs/reply-to-mary.md) · [Project note](docs/project-note.md)
 
@@ -22,7 +22,7 @@ All four fictional accounts use the password `BallykeelDemo2026!`. Use them with
 
 | Account | Email | Access |
 | --- | --- | --- |
-| Ballykeel Staff | `staff@ballykeel.example` | Catalogue and price level management |
+| Ballykeel Staff | `staff@ballykeel.example` | Account approval, catalogue, pricing and collection orders |
 | Harbour Motors | `harbour@demo.example` | Bronze · 10% off |
 | Lee Auto Repairs | `lee@demo.example` | Silver · 15% off |
 | Oak Bodyworks | `oak@demo.example` | Gold · 20% off |
@@ -37,6 +37,22 @@ Open two separate browser profiles, or use one regular window and one private wi
 4. Change Harbour Motors to Gold. The garage sees **€41.60** on its next search, including when it already has a session. Set the tier back to Bronze after the walkthrough.
 
 [parts.csv](examples/parts.csv) contains the brief's example data, including the duplicate brake pad and the invalid exhaust clamp row.
+
+## Request and manage an account
+
+Use two separate browser profiles so the garage and staff have independent sessions. Use fictional test data only. The sample staff login can see registered names, addresses and orders. There is no email delivery or automatic verification of the business.
+
+1. Choose **Request trade account** on the sign-in page. Supply a garage name, a test email such as `riverside@demo.example` and a unique password of 12 to 128 characters. Requests stay pending until approved. The same confirmation appears for an email already in use.
+2. As staff, open **Accounts**. Find the garage by email, check the request and choose **Approve**. The account starts at Bronze. **Reject** removes a pending application and allows another request. **Suspend** ends access and all sessions. **Restore** enables a new sign-in.
+3. Sign in as the garage. Use **My account** to change the password, end other sessions or generate a one-time recovery code. Save the code privately when it appears. Choose **Forgot password?** on the sign-in page to use it. It expires after 90 days and is replaced when you generate another code. A password change, reset or suspension invalidates the code and ends all sessions.
+4. The four shared demo accounts keep their fixed passwords. They cannot be suspended or receive recovery codes. Use a new garage to test the full lifecycle.
+
+## Place and fulfil a collection order
+
+1. As Harbour Motors, choose **Add to cart** for `FLT-0310`. Open **Cart**, enter 2 and select **Update**. The initial Bronze total is **€17.92 ex VAT**. A cart belongs to the account, persists across sessions and accepts up to 100 different parts with 1 to 99 units per line, subject to availability.
+2. Choose **Review order** to check quantities and discounted prices. Only the latest review for this garage is valid, for up to 15 minutes. **Place order** checks the live cart, price level, descriptions, prices and stock again. A change requires another review. The portal takes no payment and has no delivery service.
+3. Staff open **Orders**, filter by **Submitted** and choose **View order**. Select **Mark ready** after picking the parts. Choose **Mark collected** at handover. The garage can follow the same status in **Orders**. Both lists show the prices at checkout, even after a later price change.
+4. To practise cancellation, place a second order. The garage can cancel a submitted order. Staff can also cancel a ready order. Cancellation returns the units to stock exactly once. Collected and cancelled orders are final.
 
 ## Find a part
 
@@ -64,8 +80,8 @@ Minimum and maximum prices include both endpoints and use the signed-in garage's
 - Valid rows can be imported even when some rows fail. An invalid structure or an upload over 128 KB or 500 data rows should be corrected and uploaded again.
 - Part numbers are case-insensitive. The last valid occurrence in a file wins. Parts missing from the file stay as they are.
 - The preview compares valid rows to the current catalogue. Crossed-out values are the live values. Choose **Hide unchanged parts** in a mixed file to review only the differences.
-- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. An intervening import or undo invalidates earlier previews.
-- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier.
+- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. Another import, undo, order placement or order cancellation invalidates earlier previews.
+- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier. Placing or cancelling an order closes the import undo window to protect stock. A new CSV supplies absolute available quantities, so exclude stock already reserved for collection.
 
 ## Architecture
 
@@ -75,7 +91,11 @@ flowchart LR
   Worker --> Auth["Session and role checks"]
   Worker --> Staff["Catalogue import and tier changes"]
   Worker --> Trade["Search and pricing"]
-  Auth --> DB[("SQLite")]
+  Worker --> Accounts["Account approval and recovery"]
+  Worker --> Orders["Carts, checkout and collection"]
+  Accounts --> DB[("SQLite")]
+  Orders --> DB
+  Auth --> DB
   Staff --> DB
   Trade --> DB
 ```
@@ -83,6 +103,8 @@ flowchart LR
 - [Routes and forms](src/index.ts) render HTML on the server. Search and filters work without JavaScript. [Autocomplete](public/search.js) requests up to five suggestions after a short pause. Only signed-in garages can request them, and each suggestion contains just a part number and description.
 - [Search](src/search.ts) reads the small catalogue once per query, [matches](src/matching.ts) the text and applies the account's prices before sorting and pagination. A larger inventory would benefit from indexed search and structured vehicle data.
 - [Authentication](src/auth.ts) uses salted password hashes and an expiring session cookie backed by a database record. Signed-in writes check the origin and a CSRF token. Browser responses containing account data use `Cache-Control: private, no-store`.
+- [Accounts](src/accounts.ts) enforce approved access, login throttling and credential changes. Only the digest of a [recovery code](src/recovery.ts) is stored. The portal checks role and ownership on the server.
+- [Commerce](src/commerce.ts) reserves stock, stores the order and item prices, consumes the review and clears the cart in one database transaction. A retried submission of the same review returns the existing order. State changes use a conditional write so competing cancellations cannot both restore stock.
 - [Catalogue](src/catalogue.ts) separates parsing from publishing. The import, previous-value snapshot and revision change run together in a transaction. Trade searches use the account associated with the session. [Pricing](src/pricing.ts) uses integer cents and rounds the discounted price to the nearest cent, with half cents rounded up.
 - The [database interface](src/database.ts) supports local Wrangler/D1 and the [hosted SQLite adapter](src/hosting/sqlite.ts). Both use the same schema, seed data, application routes and SQL.
 
@@ -96,15 +118,15 @@ npx playwright install --only-shell chromium
 npm run test:e2e
 ```
 
-Vitest checks pricing, CSV parsing, catalogue comparisons, search order, session replacement and competing writes to hosted snapshots. Playwright runs a local Worker with a fresh D1 database. It exercises staff and garage access, mobile search, pagination, preview cancellation, concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
+Vitest checks pricing, CSV parsing, catalogue comparisons, search order, session replacement and competing writes to hosted snapshots. Playwright runs a local Worker with a fresh D1 database. It exercises account approvals and recovery, mobile search, cart persistence, checkout, pickup, cancellations, permissions, pagination, concurrent imports and undo. On Linux, add `--with-deps` when installing the browser if system libraries are missing.
 
 ## Hosted demo on Vercel
 
 The [Node.js function](api/portal.ts) uses a private Vercel Blob store in Dublin. To reproduce it, connect a new private Blob store to a Vercel project with Node.js 24 and deploy the repository using [vercel.json](vercel.json). The store connection supplies `BLOB_STORE_ID` and Vercel authenticates the function with OIDC. Production and preview use different object paths.
 
-The [snapshot handler](src/hosting/snapshot.ts) starts with an isolated SQLite file seeded from the SQL migrations. It upgrades older snapshots with the additional example parts without replacing existing codes. The next write saves the upgrade. A write publishes the changed file only if its version still matches. If another request has already committed, the handler repeats the operation against the new version and rechecks permissions and revisions.
+The [snapshot handler](src/hosting/snapshot.ts) starts with an isolated SQLite file seeded from the SQL migrations. It upgrades older snapshots in order, preserving existing accounts and catalogue changes. The next write saves the upgrade. A write publishes the changed file only if its version still matches. If another request has already committed, the handler repeats the operation against the new version and rechecks permissions and revisions.
 
-This keeps setup small for the fictional demo. File transfer grows with the database, and concurrent writes can require retries. For a live garage network, use the D1 path below or a managed transactional database, individual credentials, change history and monitoring. Keep real customer records out of the demo.
+This keeps setup small for the fictional demo. File transfer grows with the database, and concurrent writes can require retries. For a live garage network, use the D1 path below or a managed transactional database, verified staff identities, a protected recovery process, change history and monitoring. Remove all shared demo credentials before a pilot. Keep real customer records out of the demo.
 
 ## Host the demo on Cloudflare
 

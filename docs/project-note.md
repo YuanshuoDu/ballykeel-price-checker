@@ -1,13 +1,15 @@
 # Project note
 
-Codex helped implement and test the Ballykeel Parts Portal. Garages can search by code or description and filter by category, availability and their own ex-VAT price. Staff can change price levels, compare a CSV with the live catalogue and undo the latest update.
+I used Codex to implement and test the portal. Garages search their own ex-VAT prices. Staff preview CSV changes and manage discounts. The last valid duplicate wins, and missing parts stay listed.
 
-I kept the four-column CSV. Missing parts stay in the catalogue and the last valid duplicate wins. Categories and model years come from the description, so a match does not guarantee fitment. Before a pilot I would add verified vehicle data, individual accounts and a staff change log.
+Registration and collection orders extend the brief. I chose staff approval for new garages. Placing or cancelling an order closes the upload undo window so a stock restore cannot overwrite a reservation.
 
-Codex initially used the CSV library’s line counter for validation messages. A Windows CSV with a quoted multiline description exposed an off-by-one error. The parser now normalises line endings, and a regression test checks the reported line.
+Codex initially used the CSV library’s line counter in validation messages. Testing a Windows file with a quoted multiline description exposed an off-by-one error. The parser now normalises line endings, with a regression test for the reported line.
 
-Prompts that shaped the implementation, abridged:
+Before a pilot I would replace shared demo access, verify garage identities and add a staff change log.
+
+Three prompts, abridged
 
 - “Choose the technology and architecture first, then build and test a working project.”
-- “Preview the CSV before publishing. The last valid duplicate wins, and an invalid row must never override a valid one.”
-- “Use an isolated database to check trade account separation, staff-only actions, and the confirm and undo flow in the browser.”
+- “Preview the CSV before publishing. An invalid row must never override a valid one.”
+- “Upgrade login and add a shopping cart. Update the staff side and verify the whole flow.”
