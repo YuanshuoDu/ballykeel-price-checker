@@ -1,4 +1,5 @@
 import type { Database } from './database.js';
+import { classify } from './classification.js';
 
 export const MAX_STOCK = 1_000_000;
 export const LOW_STOCK_MAX = 5;
@@ -7,8 +8,15 @@ const EVENTS_PER_PAGE = 15;
 const INVENTORY_PATH = '/staff/inventory';
 
 export type StockFilter = 'all' | 'in-stock' | 'low' | 'empty';
-export type InventoryPart = { partNumber: string; description: string; stock: number };
-export type InventoryFilters = { q: string; stock: StockFilter; page: number; part: string; historyPage: number };
+type InventoryRow = { partNumber: string; description: string; stock: number; listPriceCents: number; imageId: string | null };
+export type InventoryPart = InventoryRow & { partType: string };
+const SORT_COLUMNS = {
+  part: 'partNumber', 'stock-asc': 'stock ASC, partNumber', 'stock-desc': 'stock DESC, partNumber',
+  'price-asc': 'listPriceCents ASC, partNumber', 'price-desc': 'listPriceCents DESC, partNumber',
+};
+export type InventoryFilters = {
+  q: string; stock: StockFilter; sort: keyof typeof SORT_COLUMNS; page: number; part: string; historyPage: number;
+};
 type Pagination = { total: number; page: number; pageCount: number };
 type StockCounts = { all: number; inStock: number; low: number; empty: number };
 export type InventoryPage = Pagination & { parts: InventoryPart[]; counts: StockCounts };
@@ -56,10 +64,12 @@ function pageNumber(value: string | null) {
 
 export function readInventoryFilters(params: URLSearchParams): InventoryFilters {
   const stock = params.get('stock');
+  const sort = params.get('sort') ?? '';
   const part = (params.get('part') ?? '').trim().toUpperCase();
   return {
     q: (params.get('q') ?? '').trim().slice(0, 100),
     stock: stock === 'in-stock' || stock === 'low' || stock === 'empty' ? stock : 'all',
+    sort: Object.hasOwn(SORT_COLUMNS, sort) ? sort as InventoryFilters['sort'] : 'part',
     page: pageNumber(params.get('page')),
     part: STOCK_CODE.test(part) ? part : '',
     historyPage: pageNumber(params.get('historyPage')),
@@ -67,10 +77,11 @@ export function readInventoryFilters(params: URLSearchParams): InventoryFilters 
 }
 
 export function inventoryUrl(filters: InventoryFilters, overrides: Partial<InventoryFilters> = {}): string {
-  const { q, stock, page, part, historyPage } = { ...filters, ...overrides };
+  const { q, stock, sort, page, part, historyPage } = { ...filters, ...overrides };
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (stock !== 'all') params.set('stock', stock);
+  if (sort !== 'part') params.set('sort', sort);
   if (page > 1) params.set('page', String(page));
   if (part) params.set('part', part);
   if (historyPage > 1) params.set('historyPage', String(historyPage));
@@ -78,14 +89,22 @@ export function inventoryUrl(filters: InventoryFilters, overrides: Partial<Inven
   return search ? INVENTORY_PATH + '?' + search : INVENTORY_PATH;
 }
 
+const PART_COLUMNS = `p.part_number AS partNumber, p.description, p.stock, p.list_price_cents AS listPriceCents,
+  photo.id AS imageId FROM parts p LEFT JOIN part_images photo ON photo.part_number = p.part_number`;
+
+function inventoryPart({ partNumber, description, stock, listPriceCents, imageId }: InventoryRow): InventoryPart {
+  return { partNumber, description, stock, listPriceCents, imageId, partType: classify(description).partType };
+}
+
 export async function listInventory(db: Database, filters: InventoryFilters): Promise<InventoryPage> {
-  type Entry = Pagination & StockCounts & (InventoryPart | { partNumber: null });
+  type Entry = Pagination & StockCounts & (InventoryRow | { partNumber: null });
+  const sort = SORT_COLUMNS[filters.sort];
   const { results } = await db.prepare(`
     WITH options AS (
       SELECT lower(?) AS query, ? AS level, CAST(? AS INTEGER) AS requested, CAST(? AS INTEGER) AS size
     ), matching AS (
-      SELECT part_number AS partNumber, description, stock FROM parts, options
-      WHERE (query = '' OR instr(lower(part_number), query) > 0 OR instr(lower(description), query) > 0)
+      SELECT ${PART_COLUMNS} CROSS JOIN options
+      WHERE (query = '' OR instr(lower(p.part_number), query) > 0 OR instr(lower(description), query) > 0)
         AND (level = 'all' OR (level = 'in-stock' AND stock > 0)
           OR (level = 'low' AND stock BETWEEN 1 AND ${LOW_STOCK_MAX}) OR (level = 'empty' AND stock = 0))
     ), counts AS (
@@ -99,23 +118,21 @@ export async function listInventory(db: Database, filters: InventoryFilters): Pr
       FROM counts, options
     ), selected AS (
       SELECT * FROM matching
-      ORDER BY (lower(partNumber) = (SELECT query FROM options)) DESC, partNumber
+      ORDER BY (lower(partNumber) = (SELECT query FROM options)) DESC, ${sort}
       LIMIT (SELECT size FROM options) OFFSET (SELECT (computed.page - 1) * options.size FROM computed, options)
     )
     SELECT ${PAGE_COLUMNS}, computed.\"all\", computed.inStock, computed.low, computed.empty, selected.*
     FROM computed LEFT JOIN selected ON true
-    ORDER BY (lower(selected.partNumber) = (SELECT query FROM options)) DESC, selected.partNumber
+    ORDER BY (lower(selected.partNumber) = (SELECT query FROM options)) DESC, ${sort}
   `).bind(filters.q, filters.stock, filters.page, PARTS_PER_PAGE).all<Entry>();
   const { total, pageCount, page, all, inStock, low, empty } = results[0];
-  const parts = results.flatMap(row => row.partNumber === null ? [] : [{
-    partNumber: row.partNumber, description: row.description, stock: row.stock,
-  }]);
+  const parts = results.flatMap(row => row.partNumber === null ? [] : [inventoryPart(row)]);
   return { parts, total, pageCount, page, counts: { all, inStock, low, empty } };
 }
 
-export function getInventoryPart(db: Database, code: string): Promise<InventoryPart | null> {
-  return db.prepare('SELECT part_number AS partNumber, description, stock FROM parts WHERE part_number = ?')
-    .bind(code).first<InventoryPart>();
+export async function getInventoryPart(db: Database, code: string): Promise<InventoryPart | null> {
+  const row = await db.prepare(`SELECT ${PART_COLUMNS} WHERE p.part_number = ?`).bind(code).first<InventoryRow>();
+  return row && inventoryPart(row);
 }
 
 export async function inventoryHistory(db: Database, part: string, pageNumber: number): Promise<InventoryHistory> {

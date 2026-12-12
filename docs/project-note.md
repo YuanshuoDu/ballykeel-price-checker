@@ -2,7 +2,7 @@
 
 I used Codex to implement and test the portal. Garages search their own ex-VAT prices. Staff preview CSV changes and manage discounts. The last valid duplicate wins, and missing parts stay listed.
 
-Staff approve new garages and can add photos or schedule discounts. The cart separates tier, part and coupon savings. Orders and stock adjustments close the upload undo window so a restore cannot overwrite a newer count.
+Staff manage parts and print orders. The cart applies VAT after tier, part and coupon discounts. Orders and stock changes close the import undo window to protect newer counts.
 
 Codex initially used the CSV library’s line counter in validation messages. Testing a Windows file with a quoted multiline description exposed an off-by-one error. The parser now normalises line endings, with a regression test for the reported line.
 

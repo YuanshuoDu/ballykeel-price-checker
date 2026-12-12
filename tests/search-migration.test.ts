@@ -62,7 +62,7 @@ describe("hosted search catalogue migration", { timeout: 30_000 }, () => {
   it("initialises all 40 parts and four accounts and avoids invalidating reviews on a no-op migration", async () => {
     await staffLogin();
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
       expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(40);
       expect(db.prepare("SELECT count(*) AS n FROM users").get()?.n).toBe(4);
       const state = db.prepare("SELECT revision, undo_available FROM catalogue_state");
@@ -85,7 +85,7 @@ describe("hosted search catalogue migration", { timeout: 30_000 }, () => {
     expect(await (await visit("/cart", cookie)).text()).toContain("Your cart is empty");
     expect(await (await visit("/orders", cookie)).text()).toContain("No orders here yet");
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
       expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(39);
       expect(db.prepare("SELECT tier, status FROM users WHERE id = 'lee'").get()).toEqual({ tier: 'Gold', status: 'active' });
       expect(db.prepare("SELECT count(*) AS n FROM recovery_codes").get()?.n).toBe(0);
@@ -111,12 +111,17 @@ describe("hosted search catalogue migration", { timeout: 30_000 }, () => {
     const staff = await staffLogin();
     const receipt = await (await visit("/staff/orders/" + id, staff)).text();
     expect(receipt).toContain("Historical pads");
+    expect(receipt).toContain("VAT was not recorded for this order.");
+    expect(receipt).not.toContain("Total incl. VAT");
+    const print = await (await visit("/staff/orders/" + id + "?print=1", staff)).text();
+    expect(print).toContain("Total ex VAT");
+    expect(print).not.toContain("VAT (23%)");
     expect(receipt).toContain("Collection status");
     expect(receipt).toContain("€46.80");
     expect(receipt).toContain("Bronze discount (10%)");
     expect((await visit("/staff/inventory", staff)).status).toBe(200);
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
       expect(db.prepare("SELECT stock FROM parts WHERE part_number='BRK-1042'").get()?.stock).toBe(7);
       expect(db.prepare("SELECT quantity FROM cart_items WHERE user_id='harbour'").get()?.quantity).toBe(2);
       expect(db.prepare("SELECT count(*) AS n FROM inventory_log").get()?.n).toBe(0);
@@ -149,7 +154,7 @@ describe("hosted search catalogue migration", { timeout: 30_000 }, () => {
     expect(writes).toBe(1);
     expect(await (await visit("/trade?q=BRK-1043", cookie)).text()).toContain("€80.00");
     inspect(db => {
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
       expect(db.prepare("SELECT revision, undo_available FROM catalogue_state").get())
         .toEqual({ revision: 9, undo_available: 1 });
     });

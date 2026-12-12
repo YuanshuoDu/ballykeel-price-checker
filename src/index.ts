@@ -209,7 +209,7 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   const discounts = pathname === "/staff/discounts";
   const photoRead = !post && /^\/part-images\/[a-f0-9-]{36}$/.test(pathname);
   const photoWrite = post && pathname === "/staff/images";
-  const inventory = pathname === "/staff/inventory";
+  const inventory = ["/staff/inventory", "/staff/inventory/new", "/staff/inventory/delete"].includes(pathname);
   const cart = post ? ["/cart/add", "/cart/update", "/cart/remove", "/cart/review", "/cart/checkout",
     "/cart/coupon", "/cart/coupon/remove"].includes(pathname)
     : pathname === "/cart" || pathname === "/cart/review";

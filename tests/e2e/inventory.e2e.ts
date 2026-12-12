@@ -26,6 +26,64 @@ async function saveStock(page: Page, mode: 'set' | 'adjust', quantity: number, r
   return (await saved).status();
 }
 
+test('staff add a part, sort inventory and confirm deletion while garages see the live catalogue', async ({
+  page: staff, browser, baseURL,
+}) => {
+  const garage = await browser.newPage({ baseURL });
+  const path = '/staff/inventory';
+  const code = 'QA-1700';
+  try {
+    await signIn(garage, 'garage');
+    await signIn(staff, 'staff');
+    for (const action of ['new', 'delete']) {
+      expect((await garage.request.get(path + '/' + action)).status()).toBe(403);
+      expect((await staff.request.post(path + '/' + action, {
+        headers: { origin: new URL(staff.url()).origin }, form: { csrf: 'invalid' },
+      })).status()).toBe(403);
+    }
+    await staff.goto(path);
+    await staff.getByLabel('Sort by').selectOption('stock-asc');
+    await staff.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(staff.getByTestId('inventory-stock').first()).toHaveText('0');
+    await staff.getByRole('link', { name: 'Add part' }).click();
+    await staff.getByLabel('Part number', { exact: true }).fill(code);
+    await staff.getByLabel('Description', { exact: true }).fill('Front brake pads for Ford Focus');
+    await staff.getByLabel('List price (€ ex VAT)').fill('12.50');
+    await staff.getByLabel('Starting stock').fill('4');
+    await staff.getByLabel('Reason', { exact: true }).fill('Supplier delivery');
+    await staff.getByRole('button', { name: 'Add part' }).click();
+    await expect(staff.getByTestId('adjustment-stock')).toHaveText('4');
+    await expect(staff.getByText('Part added to the catalogue.')).toBeVisible();
+    await garage.goto('/trade?q=' + code);
+    await expect(garage.locator('.stock-count')).toHaveText('4');
+    await expect(garage.locator('.part-price strong')).toHaveText('€10.00');
+    await garage.getByRole('button', { name: 'Add to cart' }).click();
+    await garage.goto('/cart');
+    await expect(garage.locator('.cart-row').filter({ hasText: code })).toHaveCount(1);
+    await staff.setViewportSize({ width: 360, height: 812 });
+    const row = await inventorySearch(staff, code);
+    await expect(row).toContainText('€12.50');
+    await expect(row).toContainText('Low stock');
+    expect(await staff.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const remove = staff.getByRole('link', { name: 'Delete part ' + code });
+    await remove.click();
+    await staff.getByRole('link', { name: 'Cancel', exact: true }).click();
+    await expect(row).toHaveCount(1);
+    await remove.click();
+    await staff.getByLabel('Reason', { exact: true }).fill('Discontinued');
+    await staff.getByRole('checkbox').check();
+    await staff.getByRole('button', { name: 'Delete part' }).click();
+    await expect(staff.getByText('Part deleted. Order history has been kept.')).toBeVisible();
+    await expect(staff.getByRole('region', { name: 'Stock history' })).toContainText('Discontinued');
+    await garage.reload();
+    await expect(garage.locator('.cart-row').filter({ hasText: code })).toHaveCount(0);
+    await garage.goto('/trade?q=' + code);
+    await expect(garage.locator('.part-row')).toHaveCount(0);
+  } finally {
+    await garage.close();
+  }
+});
+
 test('only staff with a valid token can update stock, and inventory filters distinguish low from empty', async ({
   page,
 }) => {

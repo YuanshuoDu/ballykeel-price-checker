@@ -26,7 +26,23 @@
 .price-breakdown dl div { display: flex; justify-content: space-between; gap: 10px; margin-block: 9px; }
 .price-breakdown dd { margin: 0; font-weight: 600; white-space: nowrap; }
 .price-breakdown .saving { color: var(--green); }
-.price-breakdown .order-total { padding-block: 12px; }
+.price-breakdown .order-total { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding-block: 12px; }
+.order-total > div { display: flex; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.order-total b { font-weight: 600; }
+.order-total .order-payable { align-items: center; font-size: 1.02rem; font-weight: 650; color: var(--dark); }
+.order-payable:not(:first-child) { border-top: 1px dashed var(--rule); padding-top: 12px; margin-top: 4px; }
+.order-total small { display: block; font-size: .82rem; font-weight: 400; color: var(--muted); }
+.order-tools, .order-print { display: flex; align-items: center; gap: 8px; }
+.order-tools { justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+.order-tools .back-link { margin: 0; }
+.order-print { min-height: 36px; font-size: .9rem; font-weight: 650; }
+.order-actions { display: grid; justify-items: center; gap: 3px; }
+.order-row .order-cost { overflow-wrap: anywhere; }
+@media (max-width: 580px) {
+  .portal-list .order-row .order-actions {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; grid-column: 1 / -1; justify-self: stretch;
+  }
+}
 .total-saving {
   display: flex;
   align-items: center;
@@ -39,6 +55,8 @@
   font-size: .92rem;
 }
 .total-saving strong { margin-left: auto; }
+.price-breakdown .total-saving[hidden] { display: none; }
+#cart-preview { margin-bottom: 12px; }
 .offer-list { list-style: none; padding: 0; display: grid; gap: 10px; }
 .coupon-option, .chosen-coupon, .coupon-entry, .address-links {
   display: flex;

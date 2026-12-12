@@ -5,7 +5,7 @@ import type { Session } from '../src/auth';
 import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalogue } from '../src/catalogue';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
-import { getInventoryPart, inventoryHistory, listInventory, readInventoryFilters, updateStock } from '../src/inventory';
+import { getInventoryPart, inventoryHistory, inventoryUrl, listInventory, readInventoryFilters, updateStock } from '../src/inventory';
 import { inventoryRoute } from '../src/inventory-routes';
 
 const staffId = 'staff';
@@ -68,6 +68,22 @@ describe('stock management', () => {
     expect(page3.parts).toHaveLength(3);
     const exact = await listInventory(db, filters('q=tst-010'));
     expect(exact.parts.map(part => part.partNumber)).toEqual(['TST-010', 'AAA-123']);
+  });
+
+  it('sorts across pages, keeps the sort with filters and never treats query text as a column', async () => {
+    const data = await listInventory(db, filters('sort=stock-asc'));
+    expect(data.parts.map(p => p.stock)).toEqual([0, 3, 6, 22, 140]);
+    expect(data.parts[3]).toMatchObject({ listPriceCents: 5200, partType: 'Brake pads', imageId: null });
+    const sorted = await listInventory(db, filters('sort=price-desc'));
+    const prices = sorted.parts.map(p => p.listPriceCents);
+    expect(prices).toEqual([...prices].sort((a, b) => b - a));
+    expect(filters('sort=constructor').sort).toBe('part');
+    const link = inventoryUrl(filters('q=brake&sort=stock-desc'), { page: 2 });
+    expect(link).toBe('/staff/inventory?q=brake&sort=stock-desc&page=2');
+    const insert = sqlite.prepare('INSERT INTO parts VALUES (?, ?, 1200, ?)');
+    for (let i = 1; i < 32; i++) insert.run('STK-' + i, 'Sort sample', i);
+    const second = await listInventory(db, filters('q=STK-&sort=stock-desc&page=2'));
+    expect(second.parts.map(p => p.stock)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
   });
 
   it('sets stock, adjusts by negative quantities and logs the employee, reason and delta', async () => {

@@ -6,6 +6,7 @@ import {
 } from './inventory.js';
 import { inventoryView, type StockFields } from './inventory-views.js';
 import { imagePanel } from './part-images.js';
+import { inventoryPartRoute } from './inventory-part-form.js';
 
 function amount(input: string, signed: boolean) {
   const valid = signed ? /^[+-]?\d{1,7}$/ : /^\d{1,16}$/;
@@ -14,9 +15,11 @@ function amount(input: string, signed: boolean) {
 
 export async function inventoryRoute(db: Database, session: Session, url: URL, form?: FormData): Promise<Response> {
   if (session.user.role !== 'staff') throw new RequestError(403, 'Only staff can manage stock.');
+  if (url.pathname !== '/staff/inventory') return inventoryPartRoute(db, session, url, form);
   const filters = readInventoryFilters(form ? new URLSearchParams({
     q: field(form, 'q'),
     stock: field(form, 'stock'),
+    sort: field(form, 'sort'),
     page: field(form, 'page'),
     part: field(form, 'partNumber'),
   }) : url.searchParams);
@@ -54,7 +57,11 @@ export async function inventoryRoute(db: Database, session: Session, url: URL, f
     filters.part ? getInventoryPart(db, filters.part) : null,
     inventoryHistory(db, filters.part, filters.historyPage),
   ]);
-  const notice = !issue && url.searchParams.get('notice') === 'updated' ? 'Stock updated.' : undefined;
+  const notices: Record<string, string> = {
+    updated: 'Stock updated.', created: 'Part added to the catalogue.', deleted: 'Part deleted. Order history has been kept.',
+  };
+  const key = url.searchParams.get('notice') ?? '';
+  const notice = !issue && Object.hasOwn(notices, key) ? notices[key] : undefined;
   return page(inventoryView(
     { name: session.user.name, csrf: session.csrf, current: '/staff/inventory' },
     { ...filters, page: results.page }, results, part, history, fields,

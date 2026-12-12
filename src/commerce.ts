@@ -2,7 +2,7 @@ import { listAddresses, type Address } from './addresses.js';
 import { evaluateCoupon, listCoupons, normalizeCouponCode, type Coupon } from './coupons.js';
 import type { Database } from './database.js';
 import { ACTIVE_DISCOUNT_SQL } from './discounts.js';
-import { salePriceCents, tradePriceCents, type Tier } from './pricing.js';
+import { orderVat, salePriceCents, tradePriceCents, VAT_RATE_PERCENT, type Tier } from './pricing.js';
 
 export const ORDER_STATUSES = ['Submitted', 'Ready', 'Dispatched', 'Collected', 'Delivered', 'Cancelled'] as const;
 export type OrderStatus = typeof ORDER_STATUSES[number];
@@ -30,7 +30,13 @@ export type CartItem = {
   available: boolean;
 };
 
-export type PriceBreakdown = {
+type RecordedVat = {
+  vatRatePercent: number | null;
+  vatCents: number | null;
+  totalInclVatCents: number | null;
+};
+
+export type PriceBreakdown = RecordedVat & {
   listTotalCents: number;
   tradeSubtotalCents: number;
   partsSubtotalCents: number;
@@ -41,7 +47,7 @@ export type PriceBreakdown = {
   tier: Tier;
 };
 
-export type Cart = PriceBreakdown & {
+export type Cart = PriceBreakdown & ReturnType<typeof orderVat> & {
   items: CartItem[];
   canCheckout: boolean;
   coupons: Coupon[];
@@ -54,7 +60,7 @@ export type Review = Cart & {
   address: Address | null;
 };
 
-export type OrderSummary = {
+export type OrderSummary = RecordedVat & {
   id: string;
   customerName: string;
   customerEmail: string;
@@ -140,12 +146,13 @@ function priceCart({ tier, lines, couponCode }: CartSnapshot, coupons: Coupon[])
   const savings = selected ? evaluateCoupon(selected, partsSubtotalCents) : {
     discountCents: 0, reason: couponCode ? 'This coupon is no longer available.' : undefined,
   };
+  const totalCents = partsSubtotalCents - savings.discountCents;
   return {
     items, tier, coupons, couponCode, listTotalCents, tradeSubtotalCents, partsSubtotalCents,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     couponDiscountCents: savings.discountCents,
     couponIssue: savings.reason,
-    totalCents: partsSubtotalCents - savings.discountCents,
+    totalCents, ...orderVat(totalCents),
     canCheckout: items.length > 0 && items.every(item => item.available) && !savings.reason,
   };
 }
@@ -284,7 +291,9 @@ export async function changeCart(
 // Both review and checkout compare the full quote inside their write
 // statement. A concurrent change can never slip between the check and claim.
 const QUOTE_MATCHES_CART = `
-  quote.coupon_code IS (SELECT code FROM cart_coupons WHERE user_id = quote.user_id)
+  quote.vat_rate_percent = ${VAT_RATE_PERCENT}
+  AND quote.vat_cents = CAST((quote.total_cents * quote.vat_rate_percent + 50) / 100 AS INTEGER)
+  AND quote.coupon_code IS (SELECT code FROM cart_coupons WHERE user_id = quote.user_id)
   AND (quote.coupon_code IS NULL OR EXISTS (
     SELECT 1 FROM coupons c
     WHERE c.code = quote.coupon_code AND c.version = quote.coupon_version AND c.active = 1
@@ -338,11 +347,11 @@ export async function quoteCart(
   }));
   const inserted = await db.prepare(`
     WITH quote (user_id, token, tier, items_json, total_cents, item_count,
-                coupon_code, coupon_version, coupon_discount_cents, address_json) AS (
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                coupon_code, coupon_version, coupon_discount_cents, address_json, vat_rate_percent, vat_cents) AS (
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )
     INSERT INTO cart_quotes (user_id, token, tier, items_json, total_cents, item_count,
-                             coupon_code, coupon_version, coupon_discount_cents, address_json, expires_at)
+                             coupon_code, coupon_version, coupon_discount_cents, address_json, vat_rate_percent, vat_cents, expires_at)
     SELECT quote.*, unixepoch() + ?
     FROM quote
     JOIN users AS actor ON actor.id = quote.user_id AND actor.role = 'trade'
@@ -352,10 +361,12 @@ export async function quoteCart(
       items_json = excluded.items_json, total_cents = excluded.total_cents,
       item_count = excluded.item_count, expires_at = excluded.expires_at,
       coupon_code = excluded.coupon_code, coupon_version = excluded.coupon_version,
-      coupon_discount_cents = excluded.coupon_discount_cents, address_json = excluded.address_json
+      coupon_discount_cents = excluded.coupon_discount_cents, address_json = excluded.address_json,
+      vat_rate_percent = excluded.vat_rate_percent, vat_cents = excluded.vat_cents
     RETURNING expires_at AS expiresAt
   `).bind(userId, quoteToken, cart.tier, JSON.stringify(items), cart.totalCents, cart.itemCount,
-    cart.couponCode, coupon?.version ?? null, cart.couponDiscountCents, address ? JSON.stringify(address) : null, QUOTE_TTL_SECONDS)
+    cart.couponCode, coupon?.version ?? null, cart.couponDiscountCents, address ? JSON.stringify(address) : null,
+    cart.vatRatePercent, cart.vatCents, QUOTE_TTL_SECONDS)
     .first<{ expiresAt: number }>();
   if (!inserted) throw new CommerceError('conflict', REVIEW_AGAIN);
   return { ...cart, address, quoteToken, expiresAt: inserted.expiresAt };
@@ -396,9 +407,11 @@ export async function checkout(db: Database, userId: string, quoteToken: string)
   const [claim] = await db.batch([
     db.prepare(`
       INSERT INTO orders (id, customer_id, customer_name, customer_email, tier, status,
-        total_cents, item_count, quote_token, created_at, updated_at, coupon_code, coupon_discount_cents, address_json)
+        total_cents, item_count, quote_token, created_at, updated_at, coupon_code, coupon_discount_cents, address_json,
+        vat_rate_percent, vat_cents)
       SELECT ?, actor.id, actor.name, actor.email, quote.tier, 'Submitted', quote.total_cents,
-        quote.item_count, quote.token, unixepoch(), unixepoch(), quote.coupon_code, quote.coupon_discount_cents, quote.address_json
+        quote.item_count, quote.token, unixepoch(), unixepoch(), quote.coupon_code, quote.coupon_discount_cents, quote.address_json,
+        quote.vat_rate_percent, quote.vat_cents
       FROM cart_quotes AS quote
       JOIN users AS actor ON actor.id = quote.user_id AND actor.role = 'trade'
         AND actor.status = 'active' AND actor.tier = quote.tier
@@ -448,6 +461,8 @@ const ORDER_STATUS = `CASE
 const ORDER_SUMMARY = `
   placed.id, placed.customer_name AS customerName, placed.customer_email AS customerEmail,
   placed.tier, ${ORDER_STATUS} AS status, placed.total_cents AS totalCents,
+  placed.vat_rate_percent AS vatRatePercent, placed.vat_cents AS vatCents,
+  placed.total_cents + placed.vat_cents AS totalInclVatCents,
   CASE WHEN placed.address_json IS NULL THEN 'Collection' ELSE 'Delivery' END AS fulfilment, placed.item_count AS itemCount,
   placed.created_at AS createdAt, placed.updated_at AS updatedAt
 `;

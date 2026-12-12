@@ -1,4 +1,5 @@
 const strokes = {
+  print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
   tag: 'M3 3h10l9 9-10 10-9-9zM8 8h.1M7 8a1 1 0 1 1 2 0 1 1 0 0 1-2 0',
   box: 'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
   coupon: 'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM10 5v2m0 4v2m0 4v2',

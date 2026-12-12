@@ -7,6 +7,7 @@ import { cartView, ordersView, orderView, reviewView } from './commerce-views.js
 import type { Database } from './database.js';
 import { field, page, redirect, RequestError } from './http.js';
 import { readFilters, searchLink } from './search.js';
+import { printOrderView } from './print-order.js';
 
 const statuses = { forbidden: 403, not_found: 404, invalid: 422, conflict: 409 };
 
@@ -112,5 +113,6 @@ export async function ordersRoute(db: Database, session: Session, url: URL, orde
   }
   const order = await getOrder(db, user.id, orderId);
   if (!order) throw new RequestError(404, 'That order could not be found.');
+  if (staff && !form && url.searchParams.get('print') === '1') return page(printOrderView(order));
   return page(orderView(header, order, problem?.message), problem ? 409 : 200);
 }

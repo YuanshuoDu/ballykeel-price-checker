@@ -27,7 +27,7 @@ describe('trade ordering', () => {
     sqlite = new DatabaseSync(':memory:');
     for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
       '0007_addresses', '0008_coupons', '0009_checkout', '0010_inventory',
-      '0011_discounts', '0012_images', '0013_sale_prices']) {
+      '0011_discounts', '0012_images', '0013_sale_prices', '0014_order_vat']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
@@ -78,6 +78,32 @@ describe('trade ordering', () => {
     return saveDiscount(db, staff, { partNumber, percent, expectedVersion, startsAt: null, endsAt: null });
   }
 
+  it('rounds VAT once on the final net amount and keeps a zero total distinct from a historical order', async () => {
+    await changeCart(db, harbour, filter, 'add', 2);
+    await setCoupon(db, harbour, 'SAVE10');
+    const tax = { totalCents: 1613, vatCents: 371, totalInclVatCents: 1984, vatRatePercent: 23 };
+    expect(await getCart(db, harbour)).toMatchObject(tax);
+    const review = await quoteCart(db, harbour);
+    expect(review).toMatchObject(tax);
+    const id = await checkout(db, harbour, review.quoteToken);
+    expect((await listOrders(db, staff)).orders[0]).toMatchObject(tax);
+    expect(await getOrder(db, harbour, id)).toMatchObject(tax);
+    sqlite.prepare('UPDATE orders SET vat_cents = NULL, vat_rate_percent = NULL WHERE id = ?').run(id);
+    expect(await getOrder(db, staff, id)).toMatchObject({
+      totalCents: 1613, vatCents: null, totalInclVatCents: null, vatRatePercent: null,
+    });
+    await createCoupon(db, staff, {
+      code: 'FREE', kind: 'percent', amount: 100, expiresAt: null, minCents: 0, usageLimit: null,
+    });
+    await changeCart(db, harbour, pads, 'add', 1);
+    await setCoupon(db, harbour, 'FREE');
+    const free = await quoteCart(db, harbour);
+    const other = await checkout(db, harbour, free.quoteToken);
+    expect(await getOrder(db, staff, other)).toMatchObject({
+      totalCents: 0, vatCents: 0, totalInclVatCents: 0, vatRatePercent: 23,
+    });
+  });
+
   it('rounds each discounted unit before quantity and records both savings even after the rule changes', async () => {
     // €9.95 list → €8.96 Bronze → €7.17 on sale. Three units then qualify for SAVE10.
     await offer(20, 0, filter);
@@ -87,6 +113,7 @@ describe('trade ordering', () => {
     const expected = {
       listTotalCents: 8185, tradeSubtotalCents: 7368, partsSubtotalCents: 6831,
       couponDiscountCents: 683, totalCents: 6148, itemCount: 4,
+      vatRatePercent: 23, vatCents: 1414, totalInclVatCents: 7562,
     };
     expect(await getCart(db, harbour)).toMatchObject(expected);
     const quote = await quoteCart(db, harbour);
@@ -192,6 +219,9 @@ describe('trade ordering', () => {
     ['catalogue availability', () => sqlite.prepare('DELETE FROM parts WHERE part_number = ?').run(pads)],
     ['account access', () => sqlite.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(harbour)],
     ['quote expiry', () => sqlite.prepare('UPDATE cart_quotes SET expires_at = 0 WHERE user_id = ?').run(harbour)],
+    ['pre-VAT review', () => sqlite.exec('UPDATE cart_quotes SET vat_rate_percent = NULL, vat_cents = NULL')],
+    ['VAT rate change', () => sqlite.exec('UPDATE cart_quotes SET vat_rate_percent = 21')],
+    ['VAT mismatch', () => sqlite.exec('UPDATE cart_quotes SET vat_cents = vat_cents + 1')],
   ];
 
   it.each(quoteChanges)('rejects a stale quote after a change to %s', async (_label, applyChange) => {

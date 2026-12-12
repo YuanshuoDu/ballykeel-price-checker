@@ -55,6 +55,48 @@ async function reviewedCart() {
 
 // These integration tests open multiple on-disk databases and run real password checks.
 describe("hosted SQLite snapshots", { timeout: 30_000 }, () => {
+  it("only deletes a confirmed part at the expected revision and keeps the catalogue in sync", async () => {
+    const { visit, login } = demo();
+    const staff = await login("staff@ballykeel.example");
+    const garage = await login("harbour@demo.example");
+    const base = "/staff/inventory";
+    const add = await (await visit(base + "/new", staff)).text();
+    const csrf = hiddenInput(add, "csrf");
+    const input = {
+      csrf, revision: hiddenInput(add, "revision"), partNumber: "STK-17/A", description: "Fuel filter",
+      price: "14.00", stock: "12", reason: "Supplier delivery",
+    };
+    const created = await visit(base + "/new", staff, input);
+    expect(created.status).toBe(303);
+    expect(created.headers.get("location")).toContain("part=STK-17%2FA");
+    expect((await visit(base + "/new", staff, input)).status).toBe(409);
+    const trade = () => visit("/trade?q=STK-17%2FA", garage).then(response => response.text());
+    expect(await trade()).toContain("€12.60");
+    const remove = base + "/delete";
+    const preview = await (await visit(remove + "?part=STK-17%2FA", staff)).text();
+    const confirm = { ...input, revision: hiddenInput(preview, "revision"), reason: "Retired" };
+    expect((await visit(remove, staff, confirm)).status).toBe(422);
+    expect((await visit(remove, staff, { ...input, confirm: input.partNumber })).status).toBe(409);
+    expect(await trade()).toContain("€12.60");
+    expect((await visit(remove, staff, { ...confirm, confirm: input.partNumber })).status).toBe(303);
+    expect(await trade()).not.toContain("€12.60");
+    expect((await visit(remove + "?part=STK-17%2FA", staff)).status).toBe(404);
+  });
+
+  it("preserves the reviewed VAT in a staff-only print preview without changing the order", async () => {
+    const { visit, login, store, cookie, csrf, quote } = await reviewedCart();
+    const staff = await login("staff@ballykeel.example");
+    const order = await visit("/cart/checkout", cookie, { csrf, quote });
+    const print = "/staff" + order.headers.get("location") + "?print=1";
+    const previous = await store.read();
+    expect((await visit(print, cookie)).status).toBe(403);
+    const html = await (await visit(print, staff)).text();
+    expect(html).toContain("€46.80");
+    expect(html).toContain("€10.76");
+    expect(html).toContain("€57.56");
+    expect(await store.read()).toBe(previous);
+  });
+
   it("publishes a photo and sale price together across staff and garage requests", async () => {
     const { visit, login, store } = demo();
     const staff = await login("staff@ballykeel.example");

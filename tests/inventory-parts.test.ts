@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { applyCatalogue, getCatalogueStatus, prepareCataloguePreview, undoCatalogue } from '../src/catalogue';
+import { changeCart, checkout, getCart, getOrder, quoteCart, setCoupon, updateOrder } from '../src/commerce';
+import type { Database } from '../src/database';
+import { SqliteDatabase } from '../src/hosting/sqlite';
+import { inventoryHistory, updateStock } from '../src/inventory';
+import { createInventoryPart, deleteInventoryPart } from '../src/inventory-parts';
+import { findParts, readFilters } from '../src/search';
+
+const schema = [
+  '0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce', '0007_addresses', '0008_coupons',
+  '0009_checkout', '0010_inventory', '0011_discounts', '0012_images', '0013_sale_prices', '0014_order_vat',
+].map(file => readFileSync(`migrations/${file}.sql`, 'utf8')).join('\n');
+
+const staff = 'staff';
+const buyer = 'harbour';
+const code = 'BRK-1042';
+const input = {
+  partNumber: ' air-2026/a ', description: ' Air filter Ford Focus ', price: '12.3', stock: '8', reason: ' New range ',
+};
+const remove = { partNumber: code, reason: 'Discontinued' };
+
+describe('manual inventory additions and removals', () => {
+  let sqlite: DatabaseSync;
+  let db: Database;
+  beforeEach(() => {
+    sqlite = new DatabaseSync(':memory:');
+    sqlite.exec('PRAGMA foreign_keys = ON');
+    sqlite.exec(schema);
+    db = new SqliteDatabase(sqlite);
+    return () => sqlite.close();
+  });
+
+  it('uses the import rules, updates trade search and logs both changes under the staff name', async () => {
+    const filters = readFilters(new URLSearchParams({ q: 'AIR-2026/A' }));
+    await createInventoryPart(db, staff, input, 0);
+    expect(await findParts(db, filters, 'Bronze')).toMatchObject({
+      total: 1, parts: [{ partNumber: 'AIR-2026/A', description: 'Air filter Ford Focus', stock: 8,
+        category: 'Filters', partType: 'Air filters', priceCents: 1107 }],
+    });
+    await deleteInventoryPart(db, staff, { ...remove, partNumber: input.partNumber }, 1);
+    expect((await findParts(db, filters, 'Bronze')).total).toBe(0);
+    expect((await inventoryHistory(db, 'AIR-2026/A', 1)).events).toMatchObject([
+      { source: 'manual', actorName: 'Ballykeel Staff', oldStock: 8, newStock: null, delta: -8, reason: 'Discontinued' },
+      { source: 'manual', actorName: 'Ballykeel Staff', oldStock: null, newStock: 8, delta: 8, reason: 'New range' },
+    ]);
+    expect(await getCatalogueStatus(db)).toEqual({ partCount: 5, revision: 2, undoAvailable: false });
+    expect(sqlite.prepare('SELECT * FROM inventory_context').get()).toBeUndefined();
+  });
+
+  it('rejects invalid fields, duplicate codes and missing parts without changing inventory', async () => {
+    for (const change of [
+      { partNumber: '' }, { partNumber: 'BAD CODE' }, { description: ' ' }, { description: 'x'.repeat(241) },
+      { price: '-1' }, { price: '0.001' }, { price: '1e2' }, { stock: '1.5' }, { stock: '1000001' },
+      { reason: '  ' }, { reason: 'a\0b' }, { reason: 'x'.repeat(241) },
+    ]) await expect(createInventoryPart(db, staff, { ...input, ...change }, 0)).rejects.toMatchObject({ status: 422 });
+    for (const change of [{ partNumber: '?' }, { reason: '' }]) {
+      await expect(deleteInventoryPart(db, staff, { ...remove, ...change }, 0)).rejects.toMatchObject({ status: 422 });
+    }
+    await expect(deleteInventoryPart(db, staff, remove, -1)).rejects.toMatchObject({ status: 422 });
+    await expect(createInventoryPart(db, staff, input, NaN)).rejects.toMatchObject({ status: 422 });
+    await expect(createInventoryPart(db, staff, { ...input, partNumber: code.toLowerCase() }, 0))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('already exists') });
+    await expect(deleteInventoryPart(db, staff, input, 0)).rejects.toMatchObject({ status: 404 });
+    expect(await getCatalogueStatus(db)).toEqual({ partCount: 5, revision: 0, undoAvailable: false });
+    expect((await inventoryHistory(db, '', 1)).total).toBe(0);
+  });
+
+  it('checks the staff role and active status in the write itself', async () => {
+    sqlite.exec("UPDATE users SET status = 'suspended' WHERE id = 'staff'");
+    for (const actor of [buyer, staff, 'missing']) {
+      await expect(createInventoryPart(db, actor, input, 0)).rejects.toMatchObject({ status: 403 });
+      await expect(deleteInventoryPart(db, actor, remove, 0)).rejects.toMatchObject({ status: 403 });
+    }
+    expect(await getCatalogueStatus(db)).toMatchObject({ partCount: 5, revision: 0 });
+    expect((await inventoryHistory(db, '', 1)).total).toBe(0);
+  });
+
+  it('rejects a stale revision without discarding carts, staged imports or undo', async () => {
+    const replacement = { partNumber: code, description: 'Front brake pads', listPriceCents: 5000, stock: 21 };
+    const first = await prepareCataloguePreview(db, staff, [replacement]);
+    await applyCatalogue(db, first.previewId, staff);
+    const second = await prepareCataloguePreview(db, staff, [{ ...replacement, stock: 15 }]);
+    await changeCart(db, buyer, code, 'add');
+    await expect(deleteInventoryPart(db, staff, remove, 0)).rejects.toMatchObject({ status: 409 });
+    await expect(createInventoryPart(db, staff, input, 0)).rejects.toMatchObject({ status: 409 });
+    expect((await getCart(db, buyer)).itemCount).toBe(1);
+    expect(await getCatalogueStatus(db)).toMatchObject({ revision: 1, undoAvailable: true });
+    await applyCatalogue(db, second.previewId, staff);
+    const third = await prepareCataloguePreview(db, staff, [replacement]);
+    await createInventoryPart(db, staff, input, 2);
+    await expect(applyCatalogue(db, third.previewId, staff)).rejects.toThrow(/no longer available/);
+    await expect(undoCatalogue(db, 3)).rejects.toThrow(/no longer be undone/);
+    expect(sqlite.prepare('SELECT * FROM catalogue_undo').get()).toBeUndefined();
+  });
+
+  it('checks the revision inside the batch when a stock adjustment wins the race', async () => {
+    const racing: Database = {
+      prepare: sql => db.prepare(sql),
+      async batch(statements) {
+        await updateStock(db, staff, { partNumber: code, expectedStock: 22, mode: 'set', quantity: 3, reason: 'Count' });
+        return db.batch(statements);
+      },
+    };
+    await expect(deleteInventoryPart(racing, staff, remove, 0)).rejects.toMatchObject({ status: 409 });
+    expect((await inventoryHistory(db, code, 1)).events.map(event => event.reason)).toEqual(['Count']);
+    expect(await getCatalogueStatus(db)).toMatchObject({ partCount: 5, revision: 1 });
+  });
+
+  it('blocks deletion on open orders and preserves completed receipts after deletion', async () => {
+    await changeCart(db, buyer, code, 'add');
+    const id = await checkout(db, buyer, (await quoteCart(db, buyer)).quoteToken);
+    const blocked = { status: 409, message: expect.stringContaining('open order') };
+    await expect(deleteInventoryPart(db, staff, remove, 1)).rejects.toMatchObject(blocked);
+    await updateOrder(db, staff, id, 'Submitted', 'Ready');
+    await expect(deleteInventoryPart(db, staff, remove, 1)).rejects.toMatchObject(blocked);
+    await updateOrder(db, staff, id, 'Ready', 'Collected');
+    const receipt = await getOrder(db, staff, id);
+    expect(receipt?.items).toMatchObject([{ partNumber: code, unitPriceCents: 4680 }]);
+    await deleteInventoryPart(db, staff, remove, 1);
+    expect(await getOrder(db, buyer, id)).toEqual(receipt);
+    expect(await getOrder(db, staff, id)).toEqual(receipt);
+  });
+
+  it('removes associated photos, discounts, cart lines and reviews while retaining unrelated carts', async () => {
+    sqlite.exec(`
+      INSERT INTO part_images VALUES ('BRK-1042', 'sample', 'image/png', 1, 1, 1, 'AA==');
+      INSERT INTO part_discounts (part_number, percent) VALUES ('BRK-1042', 20);
+    `);
+    await changeCart(db, buyer, code, 'add');
+    await setCoupon(db, buyer, 'SAVE10');
+    await quoteCart(db, buyer);
+    await changeCart(db, 'lee', code, 'add');
+    await changeCart(db, 'lee', 'FLT-0310', 'add');
+    await quoteCart(db, 'lee');
+    await changeCart(db, 'lee', code, 'remove');
+    await changeCart(db, 'oak', 'FLT-0310', 'add');
+    const unrelated = await quoteCart(db, 'oak');
+    await deleteInventoryPart(db, staff, remove, 0);
+    expect(await getCart(db, buyer)).toMatchObject({ items: [], couponCode: null });
+    expect((await getCart(db, 'lee')).items).toMatchObject([{ partNumber: 'FLT-0310' }]);
+    expect(sqlite.prepare('SELECT token FROM cart_quotes').all()).toEqual([{ token: unrelated.quoteToken }]);
+    expect(sqlite.prepare('SELECT * FROM part_images').get()).toBeUndefined();
+    expect(sqlite.prepare('SELECT * FROM part_discounts').get()).toBeUndefined();
+    expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('rolls back the cart, review, audit log and part when a late statement fails', async () => {
+    await changeCart(db, buyer, code, 'add');
+    const quote = await quoteCart(db, buyer);
+    sqlite.exec(`CREATE TRIGGER reject_revision BEFORE UPDATE ON catalogue_state
+      BEGIN SELECT RAISE(ABORT, 'Revision failed'); END;`);
+    await expect(deleteInventoryPart(db, staff, remove, 0)).rejects.toThrow('Revision failed');
+    await expect(createInventoryPart(db, staff, input, 0)).rejects.toThrow('Revision failed');
+    expect(sqlite.prepare('SELECT token FROM cart_quotes').get()?.token).toBe(quote.quoteToken);
+    expect((await getCart(db, buyer)).items).toMatchObject([{ partNumber: code }]);
+    expect(await getCatalogueStatus(db)).toMatchObject({ partCount: 5, revision: 0 });
+    expect((await inventoryHistory(db, '', 1)).total).toBe(0);
+    expect(sqlite.prepare('SELECT * FROM inventory_context').get()).toBeUndefined();
+  });
+});

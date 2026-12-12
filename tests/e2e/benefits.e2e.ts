@@ -87,17 +87,30 @@ test('coupon thresholds and savings use the trade subtotal and cancellation rest
   await expect(total).toContainText('€36.00');
 
   await part.getByRole('spinbutton').fill('2');
+  await expect(page.locator('[data-vat]')).toHaveText('€16.56');
+  await expect(page.locator('[data-gross]')).toHaveText('€88.56');
+  await expect(page.getByRole('button', { name: 'Review order' })).toBeDisabled();
   await part.getByRole('button', { name: 'Update' }).click();
   const offer = page.locator('.coupon-option').filter({ hasText: 'GARAGE5' });
   await offer.getByRole('button', { name: 'Use coupon' }).click();
   await expect(prices).toContainText('€5.00');
   await expect(total).toContainText('€67.00');
+  await expect(page.locator('[data-vat]')).toHaveText('€15.41');
+  await expect(page.locator('[data-gross]')).toHaveText('€82.41');
+  await part.getByRole('spinbutton').fill('1');
+  await expect(page.locator('[data-gross]')).toHaveText('—');
+  await expect(page.locator('#cart-preview')).toContainText('coupon no longer applies');
+  await part.getByRole('spinbutton').fill('2');
+  await expect(page.locator('[data-gross]')).toHaveText('€82.41');
   await page.getByRole('button', { name: 'Remove coupon' }).click();
   await expect(total).toContainText('€72.00');
   await applyCoupon(page, 'SAVE10');
   await expect(prices).toContainText('€7.20');
   await review(page, '€64.80');
+  await expect(page.locator('[data-vat]')).toHaveText('€14.90');
+  await expect(page.locator('[data-gross]')).toHaveText('€79.70');
   const path = await place(page);
+  await expect(page.locator('[data-gross]')).toHaveText('€79.70');
   await expect(prices).toContainText('SAVE10');
   await expect(total).toContainText('€64.80');
 

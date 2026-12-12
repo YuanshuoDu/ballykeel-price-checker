@@ -45,6 +45,7 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   ${session?.current === '/staff/discounts' ? '<link rel="stylesheet" href="/discounts.css"><script defer src="/discounts.js"></script>' : ''}
   ${session?.current === '/staff/coupons' ? '<link rel="stylesheet" href="/coupons.css">' : ''}
   ${session?.current === '/staff/inventory' ? `<link rel="stylesheet" href="/inventory.css">
+  <link rel="stylesheet" href="/inventory-part.css">
   <link rel="stylesheet" href="/part-images.css"><script defer src="/part-images.js"></script>` : ''}
   ${session?.current === '/account' ? '<link rel="stylesheet" href="/addresses.css">' : ''}
 </head>
@@ -67,7 +68,7 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
     </div>
   </header>
   <main id="main" class="shell" tabindex="-1">${content}</main>
-  <footer class="shell footer"><span>Ballykeel Motor Factors</span><span>All prices in EUR, ex VAT</span></footer>
+  <footer class="shell footer"><span>Ballykeel Motor Factors</span><span>EUR · Prices exclude VAT unless stated</span></footer>
 </body>
 </html>`;
 }

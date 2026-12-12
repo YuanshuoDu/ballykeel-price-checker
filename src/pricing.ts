@@ -3,6 +3,14 @@ export type Tier = (typeof TIERS)[number];
 
 export const discount: Readonly<Record<Tier, number>> = { Bronze: 10, Silver: 15, Gold: 20 };
 
+// Domestic Irish motor parts. Apply VAT once to the discounted order subtotal.
+export const VAT_RATE_PERCENT = 23;
+
+export function orderVat(netCents: number) {
+  const vatCents = Math.floor((netCents * VAT_RATE_PERCENT + 50) / 100);
+  return { vatRatePercent: VAT_RATE_PERCENT, vatCents, totalInclVatCents: netCents + vatCents };
+}
+
 export function isTier(value: string): value is Tier {
   return TIERS.some((tier) => tier === value);
 }

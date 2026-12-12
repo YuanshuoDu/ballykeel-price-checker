@@ -53,8 +53,15 @@ function summary(data: PriceBreakdown, valid = true): string {
         <div><dt>After discounts</dt><dd>${euros(partsSubtotalCents)}</dd></div>` : ''}
       ${couponCode && couponDiscountCents ? `<div class="saving"><dt>Coupon ${h(couponCode)}</dt><dd>−${euros(couponDiscountCents)}</dd></div>` : ''}
     </dl>
-    <div class="order-total"><span>${units(itemCount)} · ex VAT</span>
-      <strong>${valid ? euros(totalCents) : '—'}</strong></div>
+    <div class="order-total" aria-live="polite">
+      ${data.vatCents !== null && data.vatRatePercent !== null && data.totalInclVatCents !== null
+        ? `<div><span>Subtotal ex VAT</span><b data-net>${valid ? euros(totalCents) : '—'}</b></div>
+          <div><span>VAT (${data.vatRatePercent}%)</span><b data-vat="${data.vatRatePercent}">${valid ? euros(data.vatCents) : '—'}</b></div>
+          <div class="order-payable"><span>Total incl. VAT<small data-units>${units(itemCount)}</small></span>
+            <strong data-gross>${valid ? euros(data.totalInclVatCents) : '—'}</strong></div>`
+        : `<div class="order-payable"><span>Total ex VAT<small>${units(itemCount)}</small></span>
+            <strong>${euros(totalCents)}</strong></div><small>VAT was not recorded for this order.</small>`}
+    </div>
     ${valid ? `<div class="total-saving">${icon('coupon')} Total saved <strong>${euros(listTotalCents - totalCents)}</strong></div>` : ''}
   </div>`;
 }
@@ -145,7 +152,7 @@ function editableLine(item: CartItem, csrf: string): string {
   const issue = !stock ? 'Unavailable. Remove this part to continue.' : 'Insufficient stock. Reduce the quantity or remove this part.';
   return `<li class="cart-row">
     ${itemName(item)}
-    <form method="post" action="/cart/update" class="cart-edit">
+    <form method="post" action="/cart/update" class="cart-edit" data-unit="${item.unitPriceCents ?? ''}">
       ${csrfField(csrf)}
       <input type="hidden" name="partNumber" value="${h(partNumber)}">
       <input type="hidden" name="previous" value="${quantity}">
@@ -161,6 +168,7 @@ function editableLine(item: CartItem, csrf: string): string {
 }
 
 export function cartView(user: SignedIn, cart: Cart, options: CartOptions) {
+  const coupon = cart.coupons.find(c => c.code === cart.couponCode);
   return page('Cart', `
     <div class="page-heading heading-with-detail">
       <div><h1>Your cart</h1><p>${h(user.name)} · ${cart.tier} trade prices, ex VAT</p></div>
@@ -179,8 +187,9 @@ export function cartView(user: SignedIn, cart: Cart, options: CartOptions) {
       </div>
       <section class="panel portal-panel order-side">
         <h2>Order summary</h2>
+        <p id="cart-preview" class="help" hidden></p>
         ${summary(cart, cart.canCheckout)}
-        <form action="/cart/review" method="post">
+        <form action="/cart/review" method="post"${coupon ? ` data-coupon="${coupon.kind}" data-amount="${coupon.amount}" data-min="${coupon.minCents}"` : ''}>
           ${csrfField(user.csrf)}
           ${fulfilment(options)}
           <p class="line-problem" role="status" id="unsaved-cart" hidden>Update your quantities before reviewing the order.</p>
@@ -260,8 +269,12 @@ export function ordersView(user: SignedIn, data: {
             ${staff ? date(order.createdAt) : ''}
           </div>
           ${badge(order.status)}
-          <span class="order-cost"><strong>${euros(order.totalCents)}</strong> ${units(order.itemCount)}</span>
-          <a class="button button-secondary" href="${base}/${h(order.id)}">View order ${icon('arrow')}</a>
+          <span class="order-cost"><strong>${euros(order.totalInclVatCents ?? order.totalCents)}</strong>
+            ${order.totalInclVatCents === null ? 'ex VAT' : 'incl. VAT'} · ${units(order.itemCount)}</span>
+          <div class="order-actions">
+            <a class="button button-secondary" href="${base}/${h(order.id)}">View order ${icon('arrow')}</a>
+            ${staff ? printLink(order.id) : ''}
+          </div>
         </li>`).join('')}
       </ul>` : '<div class="empty-state"><h2>No orders here yet</h2></div>'}
       ${data.pageCount > 1 ? `<nav class="pagination" aria-label="Order pages">
@@ -270,6 +283,10 @@ export function ordersView(user: SignedIn, data: {
         ${data.page < data.pageCount ? `<a href="${link(data.page + 1)}">Next page</a>` : ''}
       </nav>` : ''}
     </div>`, user);
+}
+
+function printLink(id: string) {
+  return `<a class="order-print" href="/staff/orders/${h(id)}?print=1">${icon('print')} Print order</a>`;
 }
 
 export function orderView(user: SignedIn, order: Order, error?: string) {
@@ -283,7 +300,7 @@ export function orderView(user: SignedIn, order: Order, error?: string) {
   const next = staff ? steps[status] : undefined;
   return page('Order ' + id, `
     <div class="page-heading">
-      <a class="back-link" href="${base}">← All orders</a>
+      <div class="order-tools"><a class="back-link" href="${base}">← All orders</a>${staff ? printLink(id) : ''}</div>
       <h1 class="order-title">Order <span>${h(id)}</span></h1>
       <p>Placed ${date(order.createdAt)} · Dublin time</p>
     </div>

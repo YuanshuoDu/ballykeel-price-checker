@@ -1,0 +1,21 @@
+.inventory-part-form { max-width: 700px; margin-inline: auto; overflow-wrap: anywhere; }
+.inventory-part-form .page-heading { margin-bottom: 20px; }
+.inventory-part-form .page-heading .back-link { display: inline-block; margin-bottom: 16px; }
+.inventory-part-form .stack { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.inventory-part-form .help { margin: 0; }
+.new-part-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.removal-part, .confirm-part, .part-form-actions { display: flex; align-items: center; gap: 14px; }
+.removal-part img { border-radius: 10px; object-fit: contain; background: var(--background); }
+.removal-part span { font-size: .9rem; color: var(--muted); }
+.removal-warning { border-left: 3px solid #bb4d26; background: #fff5ec; color: #733318; padding: 14px 16px; }
+.removal-warning p { margin-top: 5px; font-size: .92rem; }
+.confirm-part { gap: 10px; font-size: .93rem; }
+.confirm-part input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: #9e381b; }
+.part-form-actions { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 20px; }
+.part-form-actions .button-danger { background: #a2361c; border-color: #a2361c; color: white; }
+.part-form-actions .button-danger:hover { background: #7d280f; }
+@media (max-width: 500px) {
+  .new-part-values { grid-template-columns: minmax(0, 1fr); }
+  .part-form-actions { gap: 8px; }
+  .part-form-actions .button { flex: 1 1 auto; padding-inline: 10px; }
+}

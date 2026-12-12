@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isTier, tradePriceCents, type Tier } from "../src/pricing";
+import { isTier, orderVat, tradePriceCents, type Tier } from "../src/pricing";
+
+describe("Irish VAT on the discounted order", () => {
+  it.each([[0, 0], [2, 0], [3, 1], [50, 12], [1613, 371], [989_999_990_100, 227_699_997_723]])(
+    "rounds once for a net amount of %i cents", (net, tax) => {
+      expect(orderVat(net)).toEqual({ vatRatePercent: 23, vatCents: tax, totalInclVatCents: net + tax });
+    });
+});
 
 describe("ex-VAT trade pricing in cents", () => {
   it.each<[Tier, number]>([

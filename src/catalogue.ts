@@ -64,7 +64,7 @@ function readRows(source: string): ParsedRow[] {
   }
 }
 
-function readPart(fields: string[]): Part | string {
+export function readPart(fields: string[]): Part | string {
   const [partNumber, description, priceText, stockText] = fields;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.\/-]{0,39}$/.test(partNumber)) {
     return 'Enter a part number of up to 40 letters, digits, hyphens, underscores, dots or slashes.';
