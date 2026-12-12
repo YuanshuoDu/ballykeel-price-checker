@@ -6,7 +6,7 @@ import portal from "../index.js";
 import { SqliteDatabase } from "./sqlite.js";
 
 export interface SnapshotStore {
-  read(): Promise<{ data: Uint8Array; etag: string } | null>;
+  read(forWrite?: boolean): Promise<{ data: Uint8Array; etag: string } | null>;
   // Return false only for a competing write. A timeout has an unknown outcome.
   save(data: Uint8Array, previousEtag?: string): Promise<boolean>;
 }
@@ -26,7 +26,7 @@ export async function serveSnapshot(request: Request, store: SnapshotStore): Pro
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
       const file = join(dir, `request-${attempt}.sqlite`);
-      const current = await store.read();
+      const current = await store.read(request.method === "POST");
       if (current) await writeFile(file, current.data, { mode: 0o600 });
       const sqlite = new DatabaseSync(file);
       let response: Response;

@@ -1,15 +1,29 @@
-import { BlobPreconditionFailedError, get, put } from "@vercel/blob";
+import { BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from "@vercel/blob";
 import { serveSnapshot, type SnapshotStore } from "../src/hosting/snapshot.js";
 
 const pathname = process.env.VERCEL_ENV === "production" ? "live/portal.sqlite" : "preview/portal.sqlite";
 
 const store: SnapshotStore = {
-  async read() {
-    const result = await get(pathname, { access: "private", useCache: false });
+  async read(forWrite) {
+    // Take the storage API's version before downloading the body. A concurrent
+    // write between these operations makes our later conditional PUT fail safely.
+    let version: string | undefined;
+    if (forWrite) {
+      try {
+        version = (await head(pathname)).etag;
+        if (!version) throw new Error("Missing storage version.");
+      } catch (error) {
+        if (error instanceof BlobNotFoundError) return null;
+        throw error;
+      }
+    }
+    const result = await get(pathname, {
+      access: "private", useCache: false, headers: { "accept-encoding": "identity" },
+    });
     if (!result) return null;
     if (result.statusCode !== 200) throw new Error("Cannot read the catalogue snapshot.");
     const data = new Uint8Array(await new Response(result.stream).arrayBuffer());
-    return { data, etag: result.blob.etag };
+    return { data, etag: version ?? result.blob.etag };
   },
 
   async save(data, previousEtag) {
