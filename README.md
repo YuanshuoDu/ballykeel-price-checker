@@ -31,12 +31,28 @@ All four fictional accounts use the password `BallykeelDemo2026!`. Use them with
 
 Open two separate browser profiles, or use one regular window and one private window. The walkthrough uses the initial sample data. Changes made to the hosted demo are shared with other visitors.
 
-1. Sign in as Harbour Motors. Try `brk1042` or `focus brake` to find **BRK-1042** at **€46.80 ex VAT**. Search for `wiper` to see an unavailable part. Select **In stock only** and search again to exclude it.
+1. Sign in as Harbour Motors. Try `brk1042` or `focus brake` to find **BRK-1042** at **€46.80 ex VAT**. Search for `wiper 24` to see an unavailable part. Select **In stock only** and search again to exclude it.
 2. Sign in as Ballykeel Staff in the other window. Choose **Download sample CSV** and preview the downloaded [friday-update.csv](examples/friday-update.csv). The brake pads change from €52 to €58 list price and from 22 to 15 in stock. A bulb is new and the exhaust clamp is missing a price.
 3. Apply the catalogue. Harbour Motors now sees **€52.20** for `BRK-1042` on its next search. Previewing the same file again shows **No changes to apply**. Return to the dashboard, choose **Undo last upload** and **Confirm undo** to restore **€46.80** and remove the bulb.
 4. Change Harbour Motors to Gold. The garage sees **€41.60** on its next search, including when it already has a session. Set the tier back to Bronze after the walkthrough.
 
 [parts.csv](examples/parts.csv) contains the brief's example data, including the duplicate brake pad and the invalid exhaust clamp row.
+
+## Find a part
+
+The demo has 40 fictional parts in eight categories. Search matches words in any order across part numbers and descriptions. Use **Search in** to restrict matching to one field. On small screens, expand **Filters and sorting** to see additional options.
+
+| Try this search | What to look for |
+| --- | --- |
+| `brk104` | Select a suggestion with the arrow keys and Enter, or press Escape to keep typing. Exact codes rank first in Best match. |
+| `Ford Focus 2016` | Choose Brakes, In stock only and Lowest price. Harbour Motors sees rear pads at €36.00 and front pads at €46.80. |
+| `VW filters` | Includes descriptions that use Volkswagen or the singular filter. |
+| `12 V 60 Ah` | Finds the battery labelled 12V 60Ah. |
+| `brkae` | Follow the suggested spelling to search for brake. No substitution is made automatically. |
+
+Minimum and maximum prices include both endpoints and use the signed-in garage's rounded ex-VAT prices. Blank limits are unrestricted. Results are paged in groups of 30. The URL keeps the active filters and sort order.
+
+Categories are inferred from English descriptions when searching. Unrecognised items appear under **Other**. A year can match an explicit range such as 2015–2018 in the description. These are catalogue text matches only. The demo has no verified vehicle fitment data.
 
 ## Catalogue rules
 
@@ -46,7 +62,6 @@ Open two separate browser profiles, or use one regular window and one private wi
 - The preview compares valid rows to the current catalogue. Crossed-out values are the live values. Choose **Hide unchanged parts** in a mixed file to review only the differences.
 - A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. An intervening import or undo invalidates earlier previews.
 - Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier.
-- [Search](src/search.ts) matches every word across the description and part number in any order. Exact numbers rank first. You can omit punctuation in codes. A blank search browses the catalogue, and each page shows up to 30 matches with the selected stock filter.
 
 ## Architecture
 
@@ -61,7 +76,8 @@ flowchart LR
   Trade --> DB
 ```
 
-- [Routes and forms](src/index.ts) render HTML on the server. No client-side runtime or public pricing API is required.
+- [Routes and forms](src/index.ts) render HTML on the server. Search and filters work without JavaScript. [Autocomplete](public/search.js) requests up to five suggestions after a short pause. Only signed-in garages can request them, and each suggestion contains just a part number and description.
+- [Search](src/search.ts) reads the small catalogue once per query, [matches](src/matching.ts) the text and applies the account's prices before sorting and pagination. A larger inventory would benefit from indexed search and structured vehicle data.
 - [Authentication](src/auth.ts) uses salted password hashes and an expiring session cookie backed by a database record. Signed-in writes check the origin and a CSRF token. Browser responses containing account data use `Cache-Control: private, no-store`.
 - [Catalogue](src/catalogue.ts) separates parsing from publishing. The import, previous-value snapshot and revision change run together in a transaction. Trade searches use the account associated with the session. [Pricing](src/pricing.ts) uses integer cents and rounds the discounted price to the nearest cent, with half cents rounded up.
 - The [database interface](src/database.ts) supports local Wrangler/D1 and the [hosted SQLite adapter](src/hosting/sqlite.ts). Both use the same schema, seed data, application routes and SQL.
@@ -82,7 +98,7 @@ Vitest checks pricing, CSV parsing, catalogue comparisons, search order, session
 
 The [Node.js function](api/portal.ts) uses a private Vercel Blob store in Dublin. To reproduce it, connect a new private Blob store to a Vercel project with Node.js 24 and deploy the repository using [vercel.json](vercel.json). The store connection supplies `BLOB_STORE_ID` and Vercel authenticates the function with OIDC. Production and preview use different object paths.
 
-On the first write, the [snapshot handler](src/hosting/snapshot.ts) seeds an isolated SQLite file from the two SQL migrations. Later requests read the current file. A write publishes the changed file only if its version still matches. If another request has already committed, the handler repeats the operation against the new version and rechecks permissions and revisions.
+The [snapshot handler](src/hosting/snapshot.ts) starts with an isolated SQLite file seeded from the SQL migrations. It upgrades older snapshots with the additional example parts without replacing existing codes. The next write saves the upgrade. A write publishes the changed file only if its version still matches. If another request has already committed, the handler repeats the operation against the new version and rechecks permissions and revisions.
 
 This keeps setup small for the fictional demo. File transfer grows with the database, and concurrent writes can require retries. For a live garage network, use the D1 path below or a managed transactional database, individual credentials, change history and monitoring. Keep real customer records out of the demo.
 

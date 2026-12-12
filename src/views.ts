@@ -1,30 +1,11 @@
+import { euros, h } from './html.js';
+import { tradeContent, type TradePage } from './trade-view.js';
 import type { CataloguePreview, PartChange } from './catalogue.js';
 import { icon } from './icons.js';
 import { discount, TIERS, type Tier } from './pricing.js';
 
 type SignedIn = { name: string; csrf: string };
-type TradeResult = {
-  partNumber: string;
-  description: string;
-  priceCents: number;
-  inStock: boolean;
-};
 type Customer = { id: string; name: string; email: string; tier: Tier };
-
-const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
-
-function h(value: string | number): string {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function euros(cents: number): string {
-  return currency.format(cents / 100);
-}
 
 function csrfField(csrf: string): string {
   return `<input type="hidden" name="csrf" value="${h(csrf)}">`;
@@ -105,88 +86,8 @@ export function loginView({
     </div>`, undefined, demo ? 'Demo · Sample data' : 'Trade portal');
 }
 
-type TradePage = SignedIn & {
-  tier: Tier;
-  query: string;
-  inStockOnly: boolean;
-  results: readonly TradeResult[];
-  total: number;
-  currentPage: number;
-  pages: number;
-  pageSize: number;
-};
-
-function pagination({ query, inStockOnly, currentPage, pages }: TradePage): string {
-  if (pages <= 1) return '';
-  const link = (number: number, label: string) => {
-    const params = new URLSearchParams({ q: query });
-    if (inStockOnly) params.set('stock', '1');
-    params.set('page', String(number));
-    return `<a class="button button-secondary" href="/trade?${h(params.toString())}#results-title">${label}</a>`;
-  };
-  return `<nav class="pagination" aria-label="Catalogue pages">
-    ${currentPage > 1 ? link(currentPage - 1, 'Previous page') : ''}
-    <span>Page ${currentPage} of ${pages}</span>
-    ${currentPage < pages ? link(currentPage + 1, 'Next page') : ''}
-  </nav>`;
-}
-
-export function tradeView(data: TradePage): string {
-  const { name, tier, csrf, query, inStockOnly, results, total, currentPage, pageSize } = data;
-  const filtered = query || inStockOnly;
-  const offset = (currentPage - 1) * pageSize;
-  const range = total > pageSize ? `${offset + 1}–${offset + results.length} of ` : '';
-  const searchResults = results.length ? `
-    <div class="results-heading">
-      <h2 id="results-title" tabindex="-1">${filtered ? 'Search results' : 'Parts catalogue'}</h2>
-      <p class="muted">${range}${total} ${total === 1 ? 'match' : 'matches'}</p>
-    </div>
-    <div class="panel catalogue-list">
-      <div class="list-columns" aria-hidden="true"><span>Part</span><span>Availability</span><span>Your price</span></div>
-      <ul class="part-list">
-        ${results.map((part) => `<li class="part-row">
-          <div class="part-detail">
-            <span class="part-code">${h(part.partNumber)}</span>
-            <h3>${h(part.description)}</h3>
-          </div>
-          <div class="part-stock"><span class="stock ${part.inStock ? 'stock-available' : 'stock-empty'}">${part.inStock ? 'In stock' : 'Out of stock'}</span></div>
-          <div class="part-price">
-            <strong>${euros(part.priceCents)}</strong>
-            <span>ex VAT</span>
-          </div>
-        </li>`).join('')}
-      </ul>
-    </div>
-    ${pagination(data)}` : `
-    <div class="empty-state">
-      <h2 id="results-title">No matching parts</h2>
-      <p>${inStockOnly ? 'Clear the stock filter to include unavailable parts.' : 'Try a shorter description or check the part number and search again.'}</p>
-    </div>`;
-
-  return page('Trade price checker', `
-    <div class="page-heading heading-with-detail">
-      <div>
-        <h1>Trade price checker</h1>
-        <p>Prices for ${h(name)} include your trade discount and exclude VAT.</p>
-      </div>
-      <div class="account-tier">
-        <span>Price level</span>
-        <strong class="tier tier-${h(tier.toLowerCase())}">${h(tier)}</strong>
-      </div>
-    </div>
-    <section class="panel search-panel" aria-label="Find a part">
-      <form class="search-form" action="/trade" method="get" role="search">
-        <div class="field">
-          <label for="parts-search">Part number or description</label>
-          <input id="parts-search" name="q" type="search" value="${h(query)}" placeholder="e.g. BRK-1042 or brake pads" maxlength="100" enterkeyhint="search">
-        </div>
-        <label class="check-option"><input type="checkbox" name="stock" value="1"${inStockOnly ? ' checked' : ''}> In stock only</label>
-        <button class="button button-primary" type="submit">${icon('search')} Search</button>
-        ${filtered ? '<a href="/trade" class="clear-filters">Clear filters</a>' : ''}
-      </form>
-    </section>
-    <section class="results" aria-labelledby="results-title">${searchResults}</section>
-  `, { name, csrf });
+export function tradeView(data: SignedIn & TradePage): string {
+  return page('Trade price checker', tradeContent(data), data);
 }
 
 export function staffView({

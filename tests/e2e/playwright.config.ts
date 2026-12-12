@@ -20,6 +20,7 @@ export default defineConfig({
     env: { WDI_TEST_PORT: port, WRANGLER_HIDE_BANNER: 'true' },
     url: baseURL,
     reuseExistingServer: false,
-    timeout: 90_000,
+    // Allow a cold Wrangler start and first-time D1 setup on a Windows machine.
+    timeout: 180_000,
   },
 });

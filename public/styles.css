@@ -303,9 +303,56 @@ input::placeholder { color: #566a69; }
 .count { color: #314b44; background: #edf2ef; font-size: .78rem; }
 
 .search-panel, .staff-panel, .preview-panel { padding: clamp(17px, 3vw, 25px); }
-.search-form { display: flex; align-items: end; gap: 20px; }
-.search-form .field { flex: 1; }
-.search-form .button { min-width: 128px; }
+.search-bar { display: flex; align-items: center; gap: 20px; }
+.query-box { position: relative; flex: 1; min-width: 0; }
+.query-box .icon { position: absolute; top: 50%; left: 15px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.query-box #parts-search { padding-left: 44px; min-height: 48px; }
+.search-bar .button { min-width: 145px; min-height: 48px; }
+.search-filters {
+  display: grid;
+  grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.3fr;
+  gap: 14px;
+  margin-top: 17px;
+}
+.search-filters label { font-size: .82rem; }
+.search-filters :is(input, select) { font-size: .9rem; min-width: 0; }
+.filter-toggle { display: none; }
+.search-form .feedback { margin: 14px 0 0; }
+.search-filters [aria-invalid] { border-color: #b34e28; }
+.search-notes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 13px; font-size: .83rem; color: var(--muted); }
+.search-notes a { font-weight: 600; color: var(--green); text-underline-offset: .22em; }
+.search-notes .clear-filters { min-height: 26px; font-size: .84rem; }
+.search-panel + .empty-state { margin-top: 24px; }
+#suggestions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 3;
+  background: white;
+  padding: 5px;
+  margin: 0;
+  border: 1px solid #aebfba;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px #142c2020;
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  list-style: none;
+}
+#suggestions li {
+  display: grid;
+  grid-template-columns: minmax(6.6rem, 23%) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: .92rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#suggestions strong { font-family: Consolas, monospace; color: var(--green-deep); }
+#suggestions li:hover { background: #f0f5f2; }
+#suggestions li[aria-selected="true"] { background: #e2f5e9; box-shadow: inset 3px 0 var(--green); }
 .check-option, .clear-filters, .sample-link {
   display: inline-flex;
   align-items: center;
@@ -349,6 +396,21 @@ input::placeholder { color: #566a69; }
 .list-columns span:last-child { text-align: right; }
 .part-row { border-top: 1px solid var(--rule); }
 .part-row:hover { background: #f9fcf9; }
+.part-detail { display: flex; align-items: center; gap: 16px; }
+.part-detail > div { min-width: 0; }
+.part-symbol {
+  flex: 0 0 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  background: #edf4ef;
+  color: #29634f;
+  border-radius: 10px;
+}
+.part-symbol .icon { width: 25px; height: 25px; stroke-width: 1.5; }
+.part-category { color: var(--muted); font-size: .79rem; }
+.part-category::before { content: "·"; padding-inline: 5px 8px; }
+mark { color: inherit; background: #e1f6b8; border-radius: 2px; }
 .part-detail h3 { margin-top: 4px; overflow-wrap: anywhere; font-size: 1rem; font-weight: 620; line-height: 1.4; }
 .part-code {
   color: #39574e;
@@ -486,7 +548,10 @@ tbody tr:hover { background: #f7faf6; }
 
 @media (max-width: 930px) {
   .staff-grid { grid-template-columns: 1fr; }
-  .search-form { gap: 12px; }
+  .search-bar { gap: 12px; }
+  .search-filters { gap: 12px; grid-template-columns: 1fr 1fr 1fr; }
+  .search-filters .field:last-child { grid-column: 3; grid-row: 1; }
+  .search-bar .button { min-width: 110px; }
   .list-columns, .part-row { grid-template-columns: minmax(0, 1fr) 118px 118px; }
   .login-layout { min-height: 455px; }
 }
@@ -506,10 +571,36 @@ tbody tr:hover { background: #f7faf6; }
   .list-columns { display: none; }
   .part-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 13px; padding: 13px 15px; }
   .part-row:first-child { border-top: 0; }
-  .part-detail, .search-form .field, .clear-filters { grid-column: 1 / -1; }
-  .search-form { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px 6px; }
-  .search-form .button { min-width: auto; }
-  .clear-filters { justify-self: center; }
+  .part-detail { grid-column: 1 / -1; gap: 10px; align-items: start; }
+  .part-symbol { flex-basis: 36px; height: 36px; margin-top: 3px; }
+  .part-symbol .icon { width: 21px; height: 21px; }
+  .part-category { font-size: .74rem; }
+  .search-bar { display: grid; grid-template-columns: 1fr auto; gap: 12px 6px; }
+  .query-box { grid-column: 1 / -1; }
+  .search-bar .button { min-width: 0; }
+  .search-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; gap: 10px; }
+  .search-filters .field:last-child { grid-column: 1 / -1; grid-row: auto; }
+  .search-filters input, .search-filters select { padding-inline: 6px; }
+  .filter-toggle:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 0;
+    border-top: 1px solid var(--rule);
+    padding: 9px 0;
+    width: 100%;
+    background: transparent;
+    margin-top: 10px;
+    font-weight: 630;
+    font-size: .88rem;
+    color: var(--green-deep);
+  }
+  .filter-toggle::after { content: "+"; font-size: 1.15rem; }
+  .filter-toggle[aria-expanded="true"]::after { content: "−"; }
+  .filter-toggle[aria-expanded="false"] + .search-filters { display: none; }
+  .search-form:has(.filter-toggle[aria-expanded="false"]) + .search-notes { margin-top: 0; }
+  .search-notes { gap: 7px 12px; }
+  #suggestions li { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 9px; }
   .pagination span { flex-basis: 100%; order: -1; text-align: center; }
   .preview-summary { grid-template-columns: repeat(2, 1fr); }
   .customer-row { flex-wrap: wrap; }
@@ -528,6 +619,11 @@ tbody tr:hover { background: #f7faf6; }
   .brand small { font-size: .56rem; }
   .footer { flex-direction: column; }
   .check-option { font-size: .81rem; }
+  .query-box #parts-search { padding-left: 35px; padding-right: 5px; }
+  .query-box .icon { left: 10px; }
+  .search-panel { padding-inline: 13px; }
+  .search-filters select { font-size: .83rem; }
+  .search-notes { font-size: .77rem; gap: 5px 9px; }
   .login-intro::after { width: 40%; }
   .login-intro, .login-panel { padding-inline: 20px; }
   .tier-form { flex-basis: 100%; }

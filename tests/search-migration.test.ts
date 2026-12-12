@@ -1,0 +1,111 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it } from "vitest";
+import { serveSnapshot, type SnapshotStore } from "../src/hosting/snapshot";
+
+const origin = "https://portal.example";
+
+describe("hosted search catalogue migration", () => {
+  let file: string;
+  let writes: number;
+  const store: SnapshotStore = {
+    async read() {
+      return existsSync(file) ? { data: readFileSync(file), etag: String(writes) } : null;
+    },
+    async save(data, etag) {
+      expect(etag).toBe(existsSync(file) ? String(writes) : undefined);
+      writeFileSync(file, data);
+      writes++;
+      return true;
+    },
+  };
+
+  beforeEach(() => {
+    const dir = mkdtempSync(join(tmpdir(), "portal-migration-"));
+    file = join(dir, "snapshot.sqlite");
+    writes = 0;
+    return () => rmSync(dir, { recursive: true, force: true });
+  });
+
+  function inspect(run: (db: DatabaseSync) => void) {
+    const db = new DatabaseSync(file);
+    try {
+      run(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  function visit(path: string, cookie = "", fields?: Record<string, string>) {
+    return serveSnapshot(new Request(origin + path, {
+      method: fields ? "POST" : "GET",
+      headers: { origin, cookie },
+      body: fields ? new URLSearchParams(fields) : undefined,
+    }), store);
+  }
+
+  async function staffLogin() {
+    const response = await visit("/login", "", {
+      email: "staff@ballykeel.example", password: "BallykeelDemo2026!",
+    });
+    expect(response.status).toBe(303);
+    return response.headers.get("set-cookie")!.split(";")[0];
+  }
+
+  it("initialises all 40 parts and four accounts and avoids invalidating reviews on a no-op migration", async () => {
+    await staffLogin();
+    inspect(db => {
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(40);
+      expect(db.prepare("SELECT count(*) AS n FROM users").get()?.n).toBe(4);
+      const state = db.prepare("SELECT revision, undo_available FROM catalogue_state");
+      expect(state.get()).toEqual({ revision: 1, undo_available: 0 });
+      db.exec(readFileSync("migrations/0003_search_examples.sql", "utf8"));
+      expect(state.get()).toEqual({ revision: 1, undo_available: 0 });
+    });
+  });
+
+  it("upgrades an old snapshot on its next write and preserves sessions, edits and undo", async () => {
+    const token = "b".repeat(64);
+    const cookie = "ballykeel_session=" + token;
+    inspect(db => {
+      db.exec(readFileSync("migrations/0001_schema.sql", "utf8"));
+      db.exec(readFileSync("migrations/0002_demo_data.sql", "utf8"));
+      db.exec(`
+        UPDATE users SET tier = 'Gold' WHERE id = 'harbour';
+        INSERT INTO parts VALUES ('BRK-1043', 'Custom pads', 10000, 4);
+        INSERT INTO catalogue_undo (part_number) VALUES ('BRK-1043');
+        UPDATE catalogue_state SET revision = 8, undo_available = 1;
+        INSERT INTO catalogue_previews (id, actor_id, revision, parts_json, expires_at)
+        VALUES ('old', 'staff', 8, '[]', unixepoch() + 600);
+      `);
+      db.prepare("INSERT INTO sessions VALUES (?, 'harbour', 'test', unixepoch() + 600)")
+        .run(createHash("sha256").update(token).digest("hex"));
+    });
+
+    expect(await (await visit("/trade?q=WPR-1800", cookie)).text()).toContain("Front wiper 18 inch");
+    expect(writes).toBe(0);
+    inspect(db => expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(0));
+    const staff = await staffLogin();
+    expect(writes).toBe(1);
+    expect(await (await visit("/trade?q=BRK-1043", cookie)).text()).toContain("€80.00");
+    inspect(db => {
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(db.prepare("SELECT revision, undo_available FROM catalogue_state").get())
+        .toEqual({ revision: 9, undo_available: 1 });
+    });
+    const html = await (await visit("/staff", staff)).text();
+    const csrf = html.match(/name="csrf" value="([^"]+)"/)![1];
+    expect((await visit("/staff/import", staff, { csrf, previewId: "old" })).status).toBe(409);
+    expect((await visit("/staff/undo", staff, { csrf, revision: "9" })).status).toBe(303);
+    // Undo removed the user-supplied part. Later writes must not re-seed that code.
+    await staffLogin();
+    inspect(db => {
+      expect(db.prepare("SELECT * FROM parts WHERE part_number = 'BRK-1043'").get()).toBeUndefined();
+      expect(db.prepare("SELECT count(*) AS n FROM parts").get()?.n).toBe(39);
+    });
+  });
+});

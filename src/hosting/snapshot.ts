@@ -11,10 +11,17 @@ export interface SnapshotStore {
   save(data: Uint8Array, previousEtag?: string): Promise<boolean>;
 }
 
-async function seed(sqlite: DatabaseSync) {
-  for (const file of ["0001_schema.sql", "0002_demo_data.sql"]) {
+async function migrate(sqlite: DatabaseSync, fresh: boolean) {
+  // Snapshots from the original release contain the first two migrations
+  // but predate the use of SQLite's user_version field.
+  const version = Number(sqlite.prepare("PRAGMA user_version").get()?.user_version);
+  if (version >= 3) return;
+  const files = fresh ? ["0001_schema.sql", "0002_demo_data.sql"] : [];
+  files.push("0003_search_examples.sql");
+  for (const file of files) {
     sqlite.exec(await readFile(join(process.cwd(), "migrations", file), "utf8"));
   }
+  sqlite.exec("PRAGMA user_version = 3");
 }
 
 function changes(sqlite: DatabaseSync) {
@@ -36,7 +43,9 @@ export async function serveSnapshot(request: Request, store: SnapshotStore): Pro
       const sqlite = new DatabaseSync(file);
       let response: Response;
       try {
-        if (!current) await seed(sqlite);
+        // Upgrade the isolated copy first. Only a subsequent application write
+        // can publish this copy under the snapshot's original version.
+        await migrate(sqlite, !current);
         const before = changes(sqlite);
         response = await portal.fetch(request.clone(), { DB: new SqliteDatabase(sqlite) });
         if (response.status >= 500 || changes(sqlite) === before) return response;

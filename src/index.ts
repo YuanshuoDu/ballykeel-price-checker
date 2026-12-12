@@ -9,11 +9,10 @@ import {
   getCatalogueStatus,
   MAX_CATALOGUE_BYTES,
   parseCatalogue,
-  SEARCH_LIMIT,
   undoCatalogue,
 } from "./catalogue.js";
-import { findParts } from "./search.js";
-import { isTier, tradePriceCents, type Tier } from "./pricing.js";
+import { findParts, readFilters } from "./search.js";
+import { isTier, type Tier } from "./pricing.js";
 import { errorView, loginView, previewView, staffView, tradeView } from "./views.js";
 
 interface Env {
@@ -291,28 +290,20 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   }
 
   if (session.user.role !== "trade") throw new RequestError(403, "A trade account is required.");
-  const tier = session.user.tier;
-  const query = (searchParams.get("q") ?? "").trim().slice(0, 100);
-  const inStockOnly = searchParams.get("stock") === "1";
-  const requestedPage = searchParams.get("page") ?? "";
-  const matches = await findParts(db, query, inStockOnly, /^\d{1,8}$/.test(requestedPage) ? Number(requestedPage) : 1);
-  return page(tradeView({
-    name: session.user.name,
-    tier,
-    csrf: session.csrf,
-    query,
-    inStockOnly,
-    total: matches.total,
-    currentPage: matches.page,
-    pages: matches.pages,
-    pageSize: SEARCH_LIMIT,
-    results: matches.parts.map((part) => ({
-      partNumber: part.partNumber,
-      description: part.description,
-      priceCents: tradePriceCents(part.listPriceCents, tier),
-      inStock: part.stock > 0,
-    })),
-  }));
+  const filters = readFilters(searchParams);
+  const suggest = searchParams.get("suggest") === "1";
+  const results = await findParts(db, filters, session.user.tier, suggest);
+  if (suggest) {
+    const choices = results.parts.map(({ partNumber, description }) => ({ partNumber, description }));
+    return Response.json(choices, { headers: { ...pageHeaders, "Content-Type": "application/json; charset=utf-8" } });
+  }
+  const response = page(tradeView({
+    name: session.user.name, tier: session.user.tier, csrf: session.csrf, filters, results,
+  }), results.error ? 400 : 200);
+  // Only the trade page needs script and same-origin fetch access for autocomplete.
+  response.headers.set("Content-Security-Policy",
+    pageHeaders["Content-Security-Policy"] + "; script-src 'self'; connect-src 'self'");
+  return response;
 }
 
 export default {

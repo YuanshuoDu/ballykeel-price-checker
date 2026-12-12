@@ -23,6 +23,11 @@ async function search(page: Page, query: string) {
   await expect(page).toHaveURL(/\/trade\?q=/);
 }
 
+async function priceRange(page: Page, min: string, max: string) {
+  await page.getByLabel('Min price (€)', { exact: true }).fill(min);
+  await page.getByLabel('Max price (€)', { exact: true }).fill(max);
+}
+
 async function offerCsv(page: Page, contents: string) {
   await page.getByLabel('Catalogue CSV').setInputFiles({
     name: 'catalogue.csv',
@@ -88,7 +93,8 @@ for (const garage of garages) {
 
     await search(page, 'brk-1042');
     await expect(page.getByText(garage.name, { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('BRK-1042', { exact: true })).toBeVisible();
+    const rows = page.locator('.part-row');
+    await expect(rows).toContainText('BRK-1042');
     await expect(page.getByText(garage.price, { exact: true })).toBeVisible();
     await expect(page.getByText('In stock', { exact: true })).toBeVisible();
     const result = await page.content();
@@ -100,8 +106,16 @@ for (const garage of garages) {
     }
 
     await search(page, 'wiper blade');
-    await expect(page.getByText('WPR-2400', { exact: true })).toBeVisible();
-    await expect(page.getByText('Out of stock', { exact: true })).toBeVisible();
+    await expect(rows.filter({ hasText: 'WPR-2400' })).toContainText('Out of stock');
+
+    const ownPrice = garage.price.slice(1);
+    await priceRange(page, ownPrice, ownPrice);
+    await search(page, 'brk1042');
+    await expect(rows).toContainText(garage.price);
+    const otherPrice = (garage === garages[0] ? garages[2] : garages[0]).price.slice(1);
+    await priceRange(page, otherPrice, otherPrice);
+    await search(page, 'brk1042');
+    await expect(rows).toHaveCount(0);
 
     const staffPage = await page.request.get('/staff', { maxRedirects: 0 });
     expect(staffPage.status()).toBe(403);
@@ -121,11 +135,15 @@ test('a garage can browse, search and clear stock filters on a narrow screen', a
   const inStock = page.getByRole('checkbox', { name: 'In stock only' });
   const catalogue = page.getByRole('heading', { name: 'Parts catalogue' });
   await expect(catalogue).toBeVisible();
-  await expect(rows).toHaveCount(5);
-  await expect(rows.filter({ hasText: 'WPR-2400' })).toContainText('Out of stock');
+  await expect(page.getByText('1–30 of 40 matches')).toBeVisible();
+  await expect(rows).toHaveCount(30);
+  const filters = page.getByRole('button', { name: 'Filters and sorting' });
+  await expect(page.getByLabel('Category')).toBeHidden();
+  await filters.click();
+  await expect(page.getByLabel('Category')).toBeVisible();
   expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-  for (const query of ['focus brake', 'brk1042']) {
+  for (const query of ['front brake pads focus 2016', 'brk1042']) {
     await search(page, query);
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('BRK-1042');
@@ -133,14 +151,94 @@ test('a garage can browse, search and clear stock filters on a narrow screen', a
   }
 
   await inStock.check();
-  await search(page, 'wiper');
+  await search(page, 'wiper 24');
   await expect(inStock).toBeChecked();
   await expect(rows).toHaveCount(0);
+  await page.locator('.empty-state a').click();
+  await expect(rows).toContainText('WPR-2400');
+  await expect(inStock).not.toBeChecked();
   await page.getByRole('link', { name: 'Clear filters' }).click();
   await expect(catalogue).toBeVisible();
   await expect(inStock).not.toBeChecked();
   await expect(page.getByLabel('Part number or description')).toHaveValue('');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(30);
+});
+
+test('a garage can correct a price range and retain the other filters on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await signIn(page, garages[0].email);
+  await page.getByRole('button', { name: 'Filters and sorting' }).click();
+  await page.getByLabel('Category').selectOption('Brakes');
+  await priceRange(page, '50', '30');
+  await search(page, 'focus');
+  await expect(page.getByRole('alert')).toContainText('minimum price');
+  await expect(page.getByLabel('Category')).toHaveValue('Brakes');
+  await expect(page.locator('.part-row')).toHaveCount(0);
+  await priceRange(page, '30', '40');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.locator('.part-row')).toContainText('BRK-1043');
+  await expect(page.getByLabel('Max price (€)')).toBeVisible();
+  expect(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('a garage can combine vehicle, category, stock and price sorting', async ({ page }) => {
+    await signIn(page, garages[0].email);
+    await page.getByLabel('Category').selectOption('Brakes');
+    await page.getByLabel('Sort by').selectOption('price-asc');
+    await page.getByLabel('In stock only').check();
+    await search(page, 'Ford Focus 2016');
+    const rows = page.locator('.part-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows).toContainText(['BRK-1043', 'BRK-1042']);
+    await expect(rows).toContainText(['€36.00', '€46.80']);
+
+    await page.getByLabel('Search in', { exact: true }).selectOption('code');
+    await search(page, 'focus');
+    await expect(rows).toHaveCount(0);
+    await search(page, 'brk1042');
+    await expect(rows).toContainText('BRK-1042');
+  });
+});
+
+test('a garage can accept a spelling correction or select a part by keyboard', async ({ page }) => {
+  await signIn(page, garages[0].email);
+  const rows = page.locator('.part-row');
+  const input = page.getByRole('combobox', { name: 'Part number or description' });
+  await search(page, 'brkae');
+  await expect(rows).toHaveCount(0);
+  await expect(input).toHaveValue('brkae');
+  await page.locator('.empty-state').getByRole('link', { name: /brake/i }).click();
+  await expect(input).toHaveValue('brake');
+  await expect(rows.filter({ hasText: 'BRK-1042' })).toBeVisible();
+
+  await input.fill('brk104');
+  const list = page.getByRole('listbox');
+  await expect(list).toBeVisible();
+  await expect(list.getByRole('option').first()).toContainText('BRK-1042');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('BRK-1042');
+  await expect(list).toBeHidden();
+});
+
+test('only signed-in garages receive suggestions, limited to part numbers and descriptions', async ({ page }) => {
+  const suggest = () => page.request.get('/trade?suggest=1&q=brk', { maxRedirects: 0 });
+  expect((await suggest()).status()).toBe(303);
+  await signIn(page, garages[0].email);
+  const response = await suggest();
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toContain('no-store');
+  const items = await response.json();
+  expect(items).toContainEqual({ partNumber: 'BRK-1042', description: 'Front brake pads Ford Focus 2015-2018' });
+  for (const item of items) expect(Object.keys(item).sort()).toEqual(['description', 'partNumber']);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(page, staffEmail);
+  expect((await suggest()).status()).toBe(403);
 });
 
 test('staff can preview a mixed file, confirm it once, change a tier and undo the import', async ({
@@ -177,7 +275,7 @@ test('staff can preview a mixed file, confirm it once, change a tier and undo th
       await trade.reload();
       await expect(trade.getByText('€46.80', { exact: true })).toBeVisible();
       await search(trade, 'CHK-9070');
-      await expect(trade.getByText('CHK-9070', { exact: true })).toHaveCount(0);
+      await expect(trade.locator('.part-row')).toHaveCount(0);
 
       expect(await staffPost(staff, '/staff/import', { previewId })).toBe(403);
       return { previewId, csrf };
@@ -284,7 +382,7 @@ test('malformed files and files with no usable rows offer no publish action', as
   }
 });
 
-test('garages can page through every match while retaining the search and stock filter', async ({
+test('garages can page through every match while retaining search, filters and sort order', async ({
   page: staff,
   browser,
   baseURL,
@@ -303,12 +401,21 @@ test('garages can page through every match while retaining the search and stock 
     const inStock = trade.getByRole('checkbox', { name: 'In stock only' });
     await expect(next).toHaveCount(0);
     await inStock.check();
+    const scope = trade.getByLabel('Search in', { exact: true });
+    const sort = trade.getByLabel('Sort by');
+    await scope.selectOption('description');
+    await sort.selectOption('price-asc');
+    await priceRange(trade, '2.39', '5.61');
     await search(trade, 'sample clip');
     const firstRange = trade.getByText('1–30 of 31 matches');
     await expect(firstRange).toBeVisible();
     await expect(trade.locator('.part-row')).toHaveCount(30);
     await next.click();
     await expect(inStock).toBeChecked();
+    await expect(scope).toHaveValue('description');
+    await expect(sort).toHaveValue('price-asc');
+    await expect(trade.getByLabel('Min price (€)', { exact: true })).toHaveValue('2.39');
+    await expect(trade.getByLabel('Max price (€)', { exact: true })).toHaveValue('5.61');
     await expect(trade.getByLabel('Part number or description')).toHaveValue('sample clip');
     await expect(trade.locator('.part-row')).toHaveCount(1);
     await expect(trade.locator('.part-row')).toContainText('Yellow sample clip');
