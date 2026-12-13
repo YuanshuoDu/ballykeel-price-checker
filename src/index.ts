@@ -15,15 +15,19 @@ import {
   applyCatalogue,
   cancelCataloguePreview,
   CatalogueError,
+  CSV_HEADERS,
   prepareCataloguePreview,
   getCatalogueStatus,
   MAX_CATALOGUE_BYTES,
-  parseCatalogue,
   undoCatalogue,
 } from "./catalogue.js";
 import { findParts, readFilters } from "./search.js";
 import { isTier, type Tier } from "./pricing.js";
-import { errorView, loginView, previewView, staffView, tradeView } from "./views.js";
+import { errorView, loginView, staffView, tradeView } from "./views.js";
+import { previewView, uploadsView, detailView } from "./upload-views.js";
+import { listUploads, prepareCorrection, uploadDetail } from "./upload-history.js";
+import { columnOptions, convertTable, readDelimited } from "./tabular.js";
+import { readWorkbook } from "./workbook.js";
 
 interface Env {
   DB: Database;
@@ -78,9 +82,10 @@ async function staffDashboard(
   session: Session,
   options: { notice?: string; error?: string; status?: number } = {},
 ): Promise<Response> {
-  const [customers, status, queue] = await Promise.all([
+  const [customers, status, latest, queue] = await Promise.all([
     db.prepare("SELECT id, name, email, tier FROM users WHERE role = 'trade' AND status = 'active' ORDER BY name").all<Customer>(),
     getCatalogueStatus(db),
+    listUploads(db, 1),
     db.prepare(`
       SELECT (SELECT count(*) FROM users WHERE status = 'pending') AS pending,
         (SELECT count(*) FROM orders WHERE status = 'Submitted') AS submitted,
@@ -88,7 +93,7 @@ async function staffDashboard(
         (SELECT count(*) FROM parts WHERE stock = 0) AS empty
     `).first<{ pending: number; submitted: number; low: number; empty: number }>(),
   ]);
-  return page(staffView({
+  const response = page(staffView({
     name: session.user.name,
     csrf: session.csrf,
     customers: customers.results,
@@ -99,37 +104,46 @@ async function staffDashboard(
     partCount: status.partCount,
     catalogueRevision: status.revision,
     canUndo: status.undoAvailable,
+    latest: latest[0],
     notice: options.notice,
     error: options.error,
   }), options.status);
+  response.headers.set("Content-Security-Policy", pageHeaders["Content-Security-Policy"] + "; connect-src 'self'");
+  return response;
+}
+
+async function readUpload(form: FormData) {
+  const file = form.get("catalogue");
+  if (form.getAll("catalogue").length !== 1 || !(file instanceof File) || !file.size || !/\.(csv|tsv|xlsx)$/i.test(file.name)) {
+    throw new CatalogueError("Choose one non-empty CSV, TSV or XLSX file.");
+  }
+  if (file.size > MAX_CATALOGUE_BYTES) throw new CatalogueError("Choose a file no larger than 128 KB.");
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const workbook = /\.xlsx$/i.test(file.name) ? readWorkbook(bytes) : null;
+  const table = workbook ? { rows: workbook.rows, format: "Excel · " + workbook.sheet } : readDelimited(bytes);
+  const filename = file.name.split(/[\\/]/).at(-1)!.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 140);
+  return { ...table, filename, sparse: Boolean(workbook) };
 }
 
 async function preview(db: Database, session: Session, form: FormData): Promise<Response> {
-  const file = form.get("catalogue");
-  if (!(file instanceof File) || file.size === 0 || !file.name.toLowerCase().endsWith(".csv")) {
-    throw new CatalogueError("Choose a non-empty .csv file.");
-  }
-  if (file.size > MAX_CATALOGUE_BYTES) {
-    throw new CatalogueError("Choose a CSV file no larger than 128 KB.");
-  }
-
-  let source: string;
-  try {
-    source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await file.arrayBuffer());
-  } catch {
-    throw new CatalogueError("Save the spreadsheet as a UTF-8 CSV and try again.");
-  }
-
-  const parsed = parseCatalogue(source);
-  const { previewId, changes } = await prepareCataloguePreview(db, session.user.id, parsed.parts);
+  const { rows, format, filename, sparse } = await readUpload(form);
+  const positions = CSV_HEADERS.map(key => field(form, "column_" + key));
+  const manual = positions.some(Boolean) ? positions.map(value => /^\d{1,2}$/.test(value) ? Number(value) : -1) : undefined;
+  const converted = convertTable(rows, format, sparse, manual);
+  const checkMapping = Boolean(manual || converted.normalized || converted.ignored.length ||
+    converted.columns.some(({ header, field }) => header.toLowerCase() !== field));
+  const staged = await prepareCataloguePreview(db, session.user.id, converted.preview.parts, {
+    filename, csv: converted.preview, checkMapping,
+  });
   return page(previewView({
-    name: session.user.name,
-    csrf: session.csrf,
-    previewId,
-    changes,
-    preview: parsed,
-    filename: file.name.slice(0, 140),
-  }), parsed.parts.length ? 200 : 422);
+    name: session.user.name, csrf: session.csrf, ...staged, file: converted, checkMapping, filename,
+  }), converted.preview.parts.length ? 200 : 422);
+}
+
+function revisionNumber(value: string) {
+  if (!/^\d{1,15}$/.test(value)) throw new RequestError(400, "Open the staff page and try again.");
+  return Number(value);
 }
 
 async function staffAction(
@@ -140,19 +154,26 @@ async function staffAction(
   customerId?: string,
 ): Promise<Response> {
   try {
+    if (pathname === "/staff/columns") {
+      const { rows } = await readUpload(form);
+      return Response.json(columnOptions(rows), { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (pathname === "/staff/preview") return await preview(db, session, form);
     if (pathname === "/staff/cancel") {
       await cancelCataloguePreview(db, field(form, "previewId"), session.user.id);
       return redirect("/staff");
     }
     if (pathname === "/staff/import") {
-      await applyCatalogue(db, field(form, "previewId"), session.user.id);
+      await applyCatalogue(db, field(form, "previewId"), session.user.id, field(form, "acknowledge") === "yes");
       return redirect("/staff?notice=imported");
     }
+    if (pathname === "/staff/corrections") {
+      const from = revisionNumber(field(form, "revision"));
+      const correction = await prepareCorrection(db, session.user.id, from, revisionNumber(field(form, "expected")));
+      return page(previewView({ name: session.user.name, csrf: session.csrf, from, ...correction }));
+    }
     if (pathname === "/staff/undo") {
-      const revision = field(form, "revision");
-      if (!/^\d{1,15}$/.test(revision)) throw new RequestError(400, "Open the staff page and try again.");
-      await undoCatalogue(db, Number(revision));
+      await undoCatalogue(db, revisionNumber(field(form, "revision")), session.user.id);
       return redirect("/staff?notice=restored");
     }
 
@@ -174,6 +195,9 @@ async function staffAction(
     return redirect("/staff?notice=tier");
   } catch (error) {
     if (!(error instanceof CatalogueError)) throw error;
+    if (pathname === "/staff/columns") {
+      return Response.json({ error: error.message }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
+    }
     return staffDashboard(db, session, {
       error: error.message,
       status: pathname === "/staff/preview" ? 422 : 409,
@@ -215,8 +239,10 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
     : pathname === "/cart" || pathname === "/cart/review";
   const account = post ? ["/account/password", "/account/sessions", "/account/recovery"].includes(pathname) : pathname === "/account";
   const directory = post ? !!accountId : pathname === "/staff/accounts";
-  const catalogue = post ? !!tierId || ["/staff/preview", "/staff/import", "/staff/cancel", "/staff/undo"].includes(pathname)
-    : pathname === "/staff" || pathname === "/staff/sample.csv" || pathname === "/trade";
+  const uploads = !post && /^\/staff\/uploads(?:\/(\d{1,15}))?$/.exec(pathname);
+  const uploadFile = pathname === "/staff/preview" || pathname === "/staff/columns";
+  const catalogue = post ? !!tierId || uploadFile || ["/staff/import", "/staff/cancel", "/staff/undo", "/staff/corrections"].includes(pathname)
+    : !!uploads || pathname === "/staff" || pathname === "/staff/sample.csv" || pathname === "/trade";
   const logout = post && pathname === "/logout";
   if (!cart && !account && !addresses && !coupons && !discounts && !photoRead && !photoWrite &&
       !inventory && !directory && !orders && !catalogue && !logout) {
@@ -231,7 +257,7 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
 
   let form: FormData | undefined;
   if (post) {
-    const limit = photoWrite ? 256 * 1024 : pathname === "/staff/preview" ? MAX_CATALOGUE_BYTES + 8192 : 8192;
+    const limit = photoWrite ? 256 * 1024 : uploadFile ? MAX_CATALOGUE_BYTES + 8192 : 8192;
     form = await readForm(request, limit);
     if (!equalToken(field(form, "csrf"), session.csrf)) {
       throw new RequestError(403, "Open the portal again before repeating this action.");
@@ -253,6 +279,13 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   }
   if (cart) return cartRoute(db, session, url, form, request.headers.get("Accept") === "application/json");
   if (orders) return ordersRoute(db, session, url, orderId, form);
+  if (uploads) {
+    const signedIn = { name: session.user.name, csrf: session.csrf, current: "/staff/uploads" };
+    if (!uploads[1]) return page(uploadsView(signedIn, await listUploads(db)));
+    const detail = await uploadDetail(db, Number(uploads[1]));
+    if (!detail) throw new RequestError(404, "This upload is no longer in the recent history.");
+    return page(detailView(signedIn, detail));
+  }
   if (form) return staffAction(db, session, pathname, form, tierId);
   if (pathname === "/staff") {
     const code = searchParams.get("notice") ?? "";
@@ -260,17 +293,18 @@ async function route(request: Request, db: Database, url: URL): Promise<Response
   }
   if (pathname === "/staff/sample.csv") {
     // Keep the sample private and available without filesystem access on Workers.
+    const blank = searchParams.get("blank") === "1";
     const sample = [
-      "part_number,description,list_price,stock",
+      CSV_HEADERS.join(","),
       "BRK-1042,Front brake pads Ford Focus 2015-2018,58.00,15",
       'LMP-5540,"Headlamp bulb H7, 12V 55W",5.95,25',
       "EXH-7710,Exhaust clamp 50mm,,15",
       "",
     ].join("\r\n");
-    return new Response(sample, { headers: {
+    return new Response(blank ? CSV_HEADERS.join(",") + "\r\n" : sample, { headers: {
       ...pageHeaders,
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="friday-update.csv"',
+      "Content-Disposition": blank ? 'attachment; filename="catalogue-template.csv"' : 'attachment; filename="friday-update.csv"',
     } });
   }
 

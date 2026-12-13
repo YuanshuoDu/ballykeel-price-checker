@@ -1,6 +1,6 @@
 {
   "name": "ballykeel-price-checker",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "A trade parts price checker for Ballykeel Motor Factors",
   "scripts": {
     "test": "vitest run",
@@ -13,7 +13,9 @@
   "type": "module",
   "dependencies": {
     "@vercel/blob": "2.9.0",
-    "csv-parse": "7.0.3"
+    "csv-parse": "7.0.3",
+    "fflate": "0.8.4",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",

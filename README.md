@@ -33,7 +33,7 @@ Open two separate browser profiles, or use one regular window and one private wi
 
 1. Sign in as Harbour Motors. Try `brk1042` or `focus brake` to find **BRK-1042** at **€46.80 ex VAT**. Search for `wiper 24` to see an unavailable part. Select **In stock only** and search again to exclude it.
 2. Sign in as Ballykeel Staff in the other window. Choose **Download sample CSV** and preview the downloaded [friday-update.csv](examples/friday-update.csv). The brake pads change from €52 to €58 list price and from 22 to 15 in stock. A bulb is new and the exhaust clamp is missing a price.
-3. Apply the catalogue. Harbour Motors now sees **€52.20** for `BRK-1042` on its next search. Previewing the same file again shows **No changes to apply**. Return to the dashboard, choose **Undo last upload** and **Confirm undo** to restore **€46.80** and remove the bulb.
+3. Check the skipped row, tick the review box and choose **Apply catalogue**. Harbour Motors now sees **€52.20** for `BRK-1042` on its next search. Previewing the same file again shows **No changes to apply**. From the dashboard, open **Upload history**, check the published changes and choose **Undo last upload** then **Confirm undo** to restore **€46.80** and remove the bulb.
 4. Change Harbour Motors to Gold. The garage sees **€41.60** on its next search, including when it already has a session. Set the tier back to Bronze after the walkthrough.
 
 [parts.csv](examples/parts.csv) contains the brief's example data, including the duplicate brake pad and the invalid exhaust clamp row.
@@ -115,14 +115,21 @@ Minimum and maximum prices include both endpoints and use the signed-in garage's
 
 [Classification rules](src/classification.ts) infer the category, part type and first recognised vehicle make from each English description. Unrecognised items appear under **Other**. **Unspecified** means there was no recognised make. Imports and undo operations update the totals on the next request without changing the CSV format. A year can match an explicit range such as 2015–2018 in the description. The demo has no verified vehicle fitment data.
 
-## Catalogue rules
+## Upload and check a catalogue
 
-- Supply a UTF-8 CSV with the columns `part_number,description,list_price,stock`. Prices use euros with a decimal point and up to two decimal places. Stock must be a non-negative whole number.
-- Valid rows can be imported even when some rows fail. An invalid structure or an upload over 128 KB or 500 data rows should be corrected and uploaded again.
-- Part numbers are case-insensitive. The last valid occurrence in a file wins. Parts missing from the file stay as they are.
-- The preview compares valid rows to the current catalogue. Crossed-out values are the live values. Choose **Hide unchanged parts** in a mixed file to review only the differences.
-- A preview belongs to the staff member who created it, expires after 15 minutes and is usable once. **Cancel upload** discards it immediately. Another import, undo, stock adjustment, order placement or order cancellation invalidates earlier previews.
-- Only new or updated parts are written. A file with no changes leaves undo available for the last real update. A stale page cannot undo a newer import or overwrite a changed customer tier. Manual stock changes, orders and cancellations close the import undo window. A CSV supplies absolute available quantities, so exclude units already reserved.
+1. On the staff dashboard, select or drop one file up to 128 KB, 500 data rows and 32 columns. Use the first non-empty row for headings. CSV and TSV support UTF-8 and BOM-marked UTF-16, with commas, semicolons, tabs or pipes. Excel files must be single-sheet `.xlsx` workbooks with plain values, no merged cells and at most 2 MB of expanded content. Paste formulas as values before uploading.
+2. Choose **Blank template** for a clean CSV containing only `part_number,description,list_price,stock`. Common variants such as `SKU,Part Name,Price EUR,Qty` also work in any order. For unfamiliar headings or competing matches, use **Map columns** to pick each source column once. The staff-only mapping request reads the file without saving a preview. Automatic matching works without JavaScript.
+3. Check **Preview upload** for the selected columns, omitted columns and converted values. Prices are euros excluding VAT with up to two decimal places. Both `€12,45` and `12.45` work. Quote values containing the delimiter. Ambiguous values such as `1,200` are skipped. Stock is an absolute whole count of available units. Exclude units already reserved. Format long identifiers and leading zeros as text in Excel.
+4. Compare the crossed-out live values with the proposed ones. **Flagged only** highlights duplicates, zero prices, price changes of at least 50% and stock dropping to zero. The last valid row for each case-insensitive part number wins. Check the exact source line and **Download error report** for skipped rows. Filters only change the view. Approval publishes all valid new and changed parts. Parts omitted from the file stay listed.
+5. **Cancel upload** discards the preview. Otherwise confirm any warnings or column conversions and choose **Apply catalogue**. A preview belongs to its creator, lasts 15 minutes and works once. Another publication, undo, stock edit, order or cancellation invalidates it. Repeating an identical file preserves the previous undo option.
+
+### Recover from a wrong upload
+
+Open **Upload history** and check the filename, time, staff member and exact before-and-after values. The last 10 publications, including corrections, are retained from this release onward. The raw workbook and invalid rows are never archived.
+
+- If **Undo last upload** is available, check the counts and select **Confirm undo**. This restores previous values and removes newly added parts from the catalogue and carts. Photos, discounts or open orders on new parts block full undo.
+- If an order, stock adjustment or another upload has closed full undo, open the relevant entry and choose **Preview corrections**. The system skips new, deleted, recreated or subsequently imported parts. It preserves stock that moved after publication, even if a cancellation returned it to the same quantity. Review the remaining changes before **Apply corrections**. This creates a new entry with its own undo option. Existing order receipts remain unchanged.
+- Reconcile excluded parts and quantities in **Inventory** using **Stock history** and a physical count. Keep the original supplier files separately.
 
 ## Architecture
 
@@ -149,7 +156,7 @@ flowchart LR
 - [Inventory](src/inventory.ts) checks the expected count and active staff role in the write transaction. [Manual additions and deletions](src/inventory-parts.ts) check the catalogue revision and clear any pending import undo. [Database triggers](migrations/0010_inventory.sql) record stock movements from imports, undo, manual adjustments and orders.
 - [Part discounts](src/discounts.ts) apply to the rounded trade unit price. The portal rounds the discounted unit price to cents before multiplying by quantity. [Coupons](src/coupons.ts) apply to the resulting subtotal. Receipts store the original trade and sale prices. [Addresses](src/addresses.ts) belong to individual garage accounts. A submitted delivery stores its own address snapshot.
 - [Part photos](src/part-images.ts) use a separate table and versioned URLs. Catalogue search reads the identifier alone. Only signed-in sessions can fetch a photo. For a larger deployment move binary data out of the SQLite snapshot into private object storage.
-- [Catalogue](src/catalogue.ts) separates parsing from publishing. The import, previous-value snapshot and revision change run together in a transaction. Trade searches use the account associated with the session. [Pricing](src/pricing.ts) uses integer cents and rounds the discounted price to the nearest cent, with half cents rounded up.
+- [Text conversion](src/tabular.ts) and [Excel reading](src/workbook.ts) feed one part validator. The [catalogue](src/catalogue.ts) publishes changes, records the previous values and advances the revision in one transaction. [Recovery](src/upload-history.ts) checks subsequent movements and edits before proposing corrections. Trade searches use the signed-in account. [Pricing](src/pricing.ts) uses integer cents and rounds half cents up.
 - The [database interface](src/database.ts) supports local Wrangler/D1 and the [hosted SQLite adapter](src/hosting/sqlite.ts). Both use the same schema, seed data, application routes and SQL.
 
 ## Checks

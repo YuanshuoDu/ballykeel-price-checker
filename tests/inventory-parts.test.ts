@@ -14,6 +14,7 @@ import { findParts, readFilters } from '../src/search';
 const schema = [
   '0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce', '0007_addresses', '0008_coupons',
   '0009_checkout', '0010_inventory', '0011_discounts', '0012_images', '0013_sale_prices', '0014_order_vat',
+  '0016_upload_history',
 ].map(file => readFileSync(`migrations/${file}.sql`, 'utf8')).join('\n');
 
 const staff = 'staff';
@@ -158,7 +159,7 @@ describe('manual inventory additions and removals', () => {
     const third = await prepareCataloguePreview(db, staff, [replacement]);
     await createInventoryPart(db, staff, input, 2);
     await expect(applyCatalogue(db, third.previewId, staff)).rejects.toThrow(/no longer available/);
-    await expect(undoCatalogue(db, 3)).rejects.toThrow(/no longer be undone/);
+    await expect(undoCatalogue(db, 3, 'staff')).rejects.toThrow(/no longer be undone/);
     expect(sqlite.prepare('SELECT * FROM catalogue_undo').get()).toBeUndefined();
   });
 
@@ -226,7 +227,7 @@ describe('manual inventory additions and removals', () => {
       partNumber: code, expectedStock: original.stock, expectedVersion: original.version,
       mode: 'set', quantity: 20, reason: 'Earlier count',
     })).rejects.toMatchObject({ status: 409 });
-    await undoCatalogue(db, 1);
+    await undoCatalogue(db, 1, 'staff');
     expect(await getInventoryPart(db, code)).toMatchObject({ stock: 22, listPriceCents: 5200 });
   });
 

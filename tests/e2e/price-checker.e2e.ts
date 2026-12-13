@@ -28,9 +28,9 @@ async function priceRange(page: Page, min: string, max: string) {
   await page.getByLabel('Max price (€)', { exact: true }).fill(max);
 }
 
-async function offerCsv(page: Page, contents: string) {
+async function offerCsv(page: Page, contents: string, name = 'catalogue.csv') {
   await page.getByLabel('Catalogue CSV').setInputFiles({
-    name: 'catalogue.csv',
+    name,
     mimeType: 'text/csv',
     buffer: Buffer.from(contents, 'utf8'),
   });
@@ -55,6 +55,10 @@ async function undoUpload(staff: Page) {
 async function prepareImport(staff: Page, ...rows: string[]) {
   await staff.goto('/staff');
   await offerCsv(staff, [csvHeader, ...rows].join('\n'));
+  return previewFields(staff);
+}
+
+async function previewFields(staff: Page) {
   const form = staff.locator('form[action="/staff/import"]');
   return {
     previewId: await form.locator('[name="previewId"]').inputValue(),
@@ -392,6 +396,7 @@ test('staff can preview a mixed file, confirm it once, change a tier and undo th
     });
 
     await test.step('publish the last valid duplicate and leave rejected rows out', async () => {
+      await staff.locator('input[name="acknowledge"]').check();
       await staff.getByRole('button', { name: 'Apply catalogue' }).click();
       await expect(staff).toHaveURL(/\/staff(?:\?.*)?$/);
       await search(trade, 'BRK-1042');
@@ -404,7 +409,7 @@ test('staff can preview a mixed file, confirm it once, change a tier and undo th
       await search(trade, 'WPR-2400');
       await expect(trade.getByText('Out of stock', { exact: true })).toBeVisible();
 
-      expect(await staffPost(staff, '/staff/import', { previewId, csrf })).toBe(409);
+      expect(await staffPost(staff, '/staff/import', { previewId, csrf, acknowledge: 'yes' })).toBe(409);
     });
 
     await test.step('refresh the price for a signed-in garage after a tier change', async () => {
@@ -443,6 +448,7 @@ test('repeating the sample upload leaves the last real change available to undo'
   await offerCsv(page, sample);
   await expect(page.getByText('EXH-7710 is missing a list price.')).toBeVisible();
   const apply = page.getByRole('button', { name: 'Apply catalogue' });
+  await page.locator('input[name="acknowledge"]').check();
   await apply.click();
   await offerCsv(page, sample);
   await expect(page.getByRole('heading', { name: 'No changes to apply' })).toBeVisible();
@@ -453,6 +459,69 @@ test('repeating the sample upload leaves the last real change available to undo'
   await offerCsv(page, sample);
   await expect(page.getByRole('row').filter({ hasText: 'BRK-1042' }).locator('td del')).toContainText(['€52.00', '22']);
   await expect(page.getByRole('row').filter({ hasText: 'LMP-5540' })).toContainText('New');
+});
+
+test('staff review a zero price on mobile, publish it and undo it from private upload history', async ({
+  page: staff, browser, baseURL,
+}) => {
+  const trade = await browser.newPage({ baseURL });
+  const filename = 'price-review-prc-8207.csv';
+  const csv = [
+    csvHeader,
+    'PRC-8207,Sample lamp,5.00,2',
+    'prc-8207,Sample lamp,0.00,2',
+    'PRC-8207,Missing price,,2',
+  ].join('\r\n');
+  const acknowledge = staff.locator('input[name="acknowledge"]');
+  const checkWidth = async () => {
+    expect(await staff.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
+  try {
+    await staff.setViewportSize({ width: 360, height: 780 });
+    await signIn(staff, staffEmail);
+    await signIn(trade, garages[0].email);
+
+    await offerCsv(staff, csv, 'cancelled-prc-8207.csv');
+    await expect(acknowledge).not.toBeChecked();
+    await staff.getByRole('button', { name: 'Cancel upload' }).click();
+    await expect(staff).toHaveURL(/\/staff$/);
+
+    await offerCsv(staff, csv, filename);
+    const preview = staff.getByRole('main');
+    await expect(preview).toContainText('Zero list price');
+    await expect(preview).toContainText('Line 3', { ignoreCase: true });
+    await expect(preview).toContainText('Line 4', { ignoreCase: true });
+    await expect(acknowledge).toHaveJSProperty('required', true);
+    await expect(acknowledge).toHaveValue('yes');
+    await checkWidth();
+    expect(await staffPost(staff, '/staff/import', await previewFields(staff))).toBe(409);
+    await acknowledge.check();
+    await staff.getByRole('button', { name: 'Apply catalogue' }).click();
+    await search(trade, 'PRC-8207');
+    await expect(trade.locator('.part-row')).toContainText('€0.00');
+
+    await staff.getByRole('link', { name: 'Upload history' }).click();
+    await expect(staff).toHaveURL(/\/staff\/uploads$/);
+    const history = staff.url();
+    const undone = staff.getByText('Undone', { exact: true });
+    const previouslyUndone = await undone.count();
+    await checkWidth();
+    await staff.getByRole('link', { name: filename }).click();
+    const detail = staff.url();
+    expect(detail).not.toBe(history);
+    await checkWidth();
+    for (const url of [history, detail]) {
+      expect((await trade.request.get(url, { maxRedirects: 0 })).status()).toBe(403);
+    }
+
+    await undoUpload(staff);
+    await staff.goto(history);
+    await expect(undone).toHaveCount(previouslyUndone + 1);
+    await trade.reload();
+    await expect(trade.locator('.part-row')).toHaveCount(0);
+  } finally {
+    await trade.close();
+  }
 });
 
 test('staff can isolate changes and permanently cancel a preview', async ({ page }) => {
@@ -488,8 +557,43 @@ test('malformed files and files with no usable rows offer no publish action', as
     await offerCsv(page, contents);
     expect((await preview).status()).toBe(422);
     await expect(page.locator('form[action="/staff/import"]')).toHaveCount(0);
-    await expect(page.getByRole('alert').or(page.getByRole('heading', { name: 'Rows skipped' }))).toBeVisible();
+    const error = page.getByRole('alert').filter({ hasText: /\S/ });
+    await expect(error.or(page.getByRole('heading', { name: 'Rows skipped' }))).toBeVisible();
   }
+});
+
+test('staff map unfamiliar supplier columns, filter warnings and download only validation errors', async ({ page }) => {
+  await signIn(page, staffEmail);
+  const contents = [
+    'Bin;Retail net;Internal reference;Label;Count',
+    'South;€ 12,45;00123;Oil filter;3.00',
+    'East;0;00124;Brake pad;5',
+    'North;1,200;00125;Unknown;2',
+  ].join('\r\n');
+  await page.getByLabel('Catalogue CSV').setInputFiles({
+    name: 'supplier.csv', mimeType: 'text/csv', buffer: Buffer.from(contents),
+  });
+  await page.getByRole('button', { name: 'Map columns' }).click();
+  const mapping = page.locator('#mapping');
+  await expect(mapping).toBeVisible();
+  for (const [key, index] of Object.entries({ part_number: '2', description: '3', list_price: '1', stock: '4' })) {
+    await mapping.locator(`[name="column_${key}"]`).selectOption(index);
+  }
+  await page.getByRole('button', { name: 'Preview upload' }).click();
+  await expect(page.getByRole('region', { name: 'Column mapping' })).toContainText('UTF-8 · Semicolon');
+  await expect(page.getByRole('row').filter({ hasText: '00123' })).toContainText('€12.45');
+  await page.getByLabel('Flagged only').check();
+  await expect(page.getByRole('rowheader')).toHaveCount(1);
+  await expect(page.getByRole('rowheader')).toContainText('00124');
+  await page.getByLabel('Find a part').fill('00123');
+  await expect(page.getByText(/No matches in 2 parts/)).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download error report' }).click();
+  const report = await readFile(await (await downloading).path(), 'utf8');
+  expect(report).toContain('4,"Enter a list price');
+  expect(report).not.toContain('North');
+  await page.getByRole('button', { name: 'Cancel upload' }).click();
+  await expect(page).toHaveURL(/\/staff$/);
 });
 
 test('garages can page through every match while retaining search, filters and sort order', async ({

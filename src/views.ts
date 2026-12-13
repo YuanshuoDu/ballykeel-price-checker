@@ -1,6 +1,7 @@
-import { euros, h } from './html.js';
+import { h } from './html.js';
 import { tradeContent, type TradePage } from './trade-view.js';
-import type { CataloguePreview, PartChange } from './catalogue.js';
+import { uploadPicker } from './upload-picker.js';
+import type { UploadSummary } from './upload-history.js';
 import { icon } from './icons.js';
 import { discount, TIERS, type Tier } from './pricing.js';
 
@@ -41,6 +42,8 @@ export function page(title: string, content: string, session?: SignedIn, area?: 
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/checkout.css">
+  ${session?.current === '/staff' ? '<link rel="stylesheet" href="/upload-picker.css"><script defer src="/upload-picker.js"></script>' : ''}
+  ${session?.current === '/staff' || session?.current === '/staff/uploads' ? '<link rel="stylesheet" href="/uploads.css"><script defer src="/uploads.js"></script>' : ''}
   ${session?.current === '/trade' || session?.current === '/staff/inventory' ? '<script defer src="/part-filters.js"></script>' : ''}
   ${session?.current === '/trade' ? `<link rel="stylesheet" href="/catalogue.css">
   <script defer src="/search.js"></script><script defer src="/quick-add.js"></script>` : ''}
@@ -134,6 +137,7 @@ export function staffView({
   error,
   canUndo,
   catalogueRevision,
+  latest,
   pending = 0,
   submitted = 0,
   low = 0,
@@ -145,6 +149,7 @@ export function staffView({
   error?: string;
   canUndo?: boolean;
   catalogueRevision?: number;
+  latest?: UploadSummary;
   pending?: number;
   submitted?: number;
   low?: number;
@@ -169,35 +174,14 @@ export function staffView({
           <h2 id="catalogue-title">Parts catalogue</h2>
           <span class="count">${h(partCount)} ${partCount === 1 ? 'part' : 'parts'} live</span>
         </div>
-        <p class="muted">Review prices and stock before publishing. Inventory adjustments, orders and cancellations end the undo window.</p>
-        <form action="/staff/preview" method="post" enctype="multipart/form-data" class="stack">
-          ${csrfField(csrf)}
-          <div class="field">
-            <label for="catalogue">Catalogue CSV</label>
-            <div class="file-picker">
-              <span aria-hidden="true">Choose file</span>
-              <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" aria-describedby="catalogue-columns" required>
-              <span class="file-empty" aria-hidden="true">No file selected</span>
-            </div>
-            <div class="help" id="catalogue-columns">
-              UTF-8 CSV · Up to 500 rows and 128 KB<br>
-              Columns <code>part_number</code>, <code>description</code>, <code>list_price</code>, <code>stock</code>
-            </div>
-          </div>
-          <div class="upload-actions">
-            <button class="button button-primary" type="submit">${icon('upload')} Preview upload</button>
-            <a class="sample-link" href="/staff/sample.csv" download>${icon('download')} Download sample CSV</a>
-          </div>
-        </form>
-        ${canUndo && catalogueRevision !== undefined ? `<details class="undo">
-          <summary>Undo last upload</summary>
-          <form action="/staff/undo" method="post">
-            ${csrfField(csrf)}
-            <input type="hidden" name="revision" value="${h(catalogueRevision)}">
-            <p id="undo-effect">This removes parts added by the last upload and restores previous descriptions, prices and stock. You cannot redo this action.</p>
-            <button type="submit" class="button button-secondary" aria-describedby="undo-effect">Confirm undo</button>
-          </form>
-        </details>` : ''}
+        <p class="muted">Preview prices and available stock before publishing. Parts missing from the file stay unchanged.</p>
+        ${uploadPicker(csrf)}
+        <div class="upload-recent">
+          <a href="/staff/uploads">${icon('orders')} Upload history ${icon('arrow')}</a>
+          ${latest ? `<span>Latest · <a href="/staff/uploads/${latest.revision}">${h(latest.filename)}</a></span>
+            <small>${latest.added} new · ${latest.updated} updated · ${latest.undoneAt ? 'Undone' : latest.canUndo ? 'Undo available' : 'Review corrections'}</small>` : ''}
+        </div>
+        ${canUndo && catalogueRevision !== undefined ? undoForm(csrf, catalogueRevision, latest?.revision === catalogueRevision ? latest : undefined) : ''}
       </section>
       <section class="panel staff-panel" aria-labelledby="customers-title">
         <div class="section-heading">
@@ -225,86 +209,20 @@ export function staffView({
           `).join('')}
         </ul>` : '<p>No trade accounts configured.</p>'}
       </section>
-    </div>`, { name, csrf });
+    </div>`, { name, csrf, current: '/staff' });
 }
 
-function difference(value: string | number, previous?: string | number): string {
-  if (previous === undefined || previous === value) return h(value);
-  return `<del><span class="sr-only">Previous </span>${h(previous)}</del>
-    <ins><span class="sr-only">Proposed </span>${h(value)}</ins>`;
-}
-
-function changeRow({ part, previous, kind }: PartChange): string {
-  const labels = { new: 'New', updated: 'Updated', unchanged: 'Unchanged' };
-  return `<tr${kind === 'unchanged' ? ' class="unchanged-row"' : ''}>
-    <th scope="row">
-      <div class="change-line">
-        <span class="part-code">${h(part.partNumber)}</span>
-        <span class="change-label change-${kind}">${labels[kind]}</span>
-      </div>
-      ${difference(part.description, previous?.description)}
-    </th>
-    <td>${difference(euros(part.listPriceCents), previous ? euros(previous.listPriceCents) : undefined)}</td>
-    <td>${difference(part.stock, previous?.stock)}</td>
-  </tr>`;
-}
-
-export function previewView({
-  name,
-  csrf,
-  previewId,
-  preview,
-  changes,
-  filename,
-}: SignedIn & { previewId: string; preview: CataloguePreview; changes: PartChange[]; filename: string }): string {
-  const tally = { new: 0, updated: 0, unchanged: 0 };
-  for (const { kind } of changes) tally[kind]++;
-  const pending = tally.new + tally.updated;
-  return page('Review catalogue upload', `
-    <div class="page-heading">
-      <a class="back-link" href="/staff">← Staff dashboard</a>
-      <h1>Review catalogue upload</h1>
-      <p class="filename">${h(filename)}</p>
-    </div>
-    <dl class="preview-summary" aria-label="Upload summary">
-      <div><dt>New parts</dt><dd>${tally.new}</dd></div>
-      <div><dt>Updated parts</dt><dd>${tally.updated}</dd></div>
-      <div><dt>Unchanged</dt><dd>${tally.unchanged}</dd></div>
-      <div${preview.issues.length ? ' class="needs-review"' : ''}><dt>Rows skipped</dt><dd>${preview.issues.length}</dd></div>
-    </dl>
-    ${preview.duplicateCount ? `<p class="preview-policy">${preview.duplicateCount} duplicate ${preview.duplicateCount === 1 ? 'row was' : 'rows were'} found. Only the last valid row for each part number is used.</p>` : ''}
-    ${preview.issues.length ? `
-      <section class="panel preview-panel" aria-labelledby="rejections-title">
-        <h2 id="rejections-title">Rows skipped</h2>
-        <ul class="issue-list" tabindex="0" aria-label="Skipped rows and reasons">
-          ${preview.issues.map((issue) => `<li><strong>Line ${h(issue.line)}</strong><span>${h(issue.message)}</span></li>`).join('')}
-        </ul>
-      </section>` : ''}
-    ${changes.length ? `
-      <section class="panel preview-panel" aria-labelledby="preview-title">
-        <div class="section-heading">
-          <h2 id="preview-title">${previewId ? 'Parts preview' : 'No changes to apply'}</h2>
-          ${previewId ? '<span class="muted">Preview expires in 15 minutes</span>' : ''}
-        </div>
-        <p class="preview-help">${previewId
-          ? 'Only new and updated parts will be published. Crossed-out values are the current details.'
-          : 'All valid rows match the live catalogue. Any previous undo is still available.'}</p>
-        ${previewId && tally.unchanged ? `<label class="check-option"><input type="checkbox" id="hide-unchanged"> Hide unchanged parts</label>` : ''}
-        <div class="table-wrap" role="region" aria-labelledby="preview-title" tabindex="0">
-          <table aria-label="Catalogue comparison">
-            <thead><tr><th scope="col">Part</th><th scope="col">List price <span class="table-extra">ex VAT</span></th><th scope="col">Stock</th></tr></thead>
-            <tbody>${changes.map(changeRow).join('')}</tbody>
-          </table>
-        </div>
-      </section>` : `<div class="empty-state"><h2>No valid parts to apply</h2><p>Check that your file includes data rows and correct any errors before uploading again.</p></div>`}
-    <div class="preview-actions">
-      ${previewId ? `<form method="post" action="/staff/import">
-        ${csrfField(csrf)}
-        <input type="hidden" name="previewId" value="${h(previewId)}">
-        <button class="button button-primary" type="submit">Apply catalogue (${pending})</button>
-        <button class="button button-secondary" type="submit" formaction="/staff/cancel">Cancel upload</button>
-      </form>` : '<a class="button button-secondary" href="/staff">Back to dashboard</a>'}
-    </div>`, { name, csrf });
+export function undoForm(csrf: string, revision: number, entry?: UploadSummary): string {
+  return `<details class="undo">
+    <summary>Undo last upload</summary>
+    <form action="/staff/undo" method="post">
+      ${csrfField(csrf)}
+      <input type="hidden" name="revision" value="${revision}">
+      ${entry ? `<p><strong>${h(entry.filename)}</strong><br>Remove ${entry.added} new · Restore ${entry.updated} updated</p>` : ''}
+      <p id="undo-effect">Restore previous descriptions, prices and stock. New parts will be removed from the catalogue and carts. You cannot redo this action.</p>
+      <button type="submit" class="button button-secondary" aria-describedby="undo-effect">Confirm undo</button>
+    </form>
+  </details>`;
 }
 
 export function errorView({

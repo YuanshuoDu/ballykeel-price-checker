@@ -55,6 +55,37 @@ async function reviewedCart() {
 
 // These integration tests open multiple on-disk databases and run real password checks.
 describe("hosted SQLite snapshots", { timeout: 30_000 }, () => {
+  it("keeps column inspection private and read-only and binds approval to the staged rows", async () => {
+    const { visit, login, store } = demo();
+    const staff = await login("staff@ballykeel.example");
+    const garage = await login("harbour@demo.example");
+    const csrf = hiddenInput(await (await visit("/staff", staff)).text(), "csrf");
+    const blank = await visit("/staff/sample.csv?blank=1", staff);
+    expect(await blank.text()).toBe("part_number,description,list_price,stock\r\n");
+    expect((await visit("/staff/sample.csv?blank=1", garage)).status).toBe(403);
+    const upload = (path: string, cookie: string, token: string) => {
+      const body = new FormData();
+      body.set("csrf", token);
+      body.set("catalogue", new File(["SKU;Name;Price;Qty\nNEW-29;Lamp;€ 1,45;7"], "supplier.csv"));
+      return serveSnapshot(new Request(origin + path, { method: "POST", headers: { origin, cookie }, body }), store);
+    };
+    const saved = await store.read();
+    expect((await upload("/staff/columns", garage, csrf)).status).toBe(403);
+    expect((await upload("/staff/columns", staff, "wrong")).status).toBe(403);
+    const columns = await upload("/staff/columns", staff, csrf);
+    expect(await columns.json()).toMatchObject([{ match: "part_number" }, { match: "description" }, { match: "list_price" }, { match: "stock" }]);
+    expect(await store.read()).toBe(saved);
+    const preview = await upload("/staff/preview", staff, csrf);
+    const previewId = hiddenInput(await preview.text(), "previewId");
+    expect((await visit("/staff/import", staff, { csrf, previewId })).status).toBe(409);
+    expect((await visit("/staff/import", staff, { csrf, previewId, acknowledge: "yes" })).status).toBe(303);
+    const history = await (await visit("/staff/uploads", staff)).text();
+    expect(history).toContain("supplier.csv");
+    const detail = history.match(/href="(\/staff\/uploads\/\d+)"/)![1];
+    expect(await (await visit(detail, staff)).text()).toContain("€1.45");
+    expect((await visit(detail, garage)).status).toBe(403);
+  });
+
   it("only confirms a quick add after the cart write survives snapshot contention", async () => {
     const { visit, login, store } = demo();
     const cookie = await login("harbour@demo.example");

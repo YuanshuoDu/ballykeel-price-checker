@@ -12,6 +12,7 @@ import { createCoupon, listCoupons, setCouponActive } from '../src/coupons';
 import { saveDiscount, setDiscountActive } from '../src/discounts';
 import type { Database } from '../src/database';
 import { SqliteDatabase } from '../src/hosting/sqlite';
+import { prepareCorrection } from '../src/upload-history';
 
 const pads = 'BRK-1042';
 const filter = 'FLT-0310';
@@ -28,7 +29,7 @@ describe('trade ordering', () => {
     sqlite = new DatabaseSync(':memory:');
     for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
       '0007_addresses', '0008_coupons', '0009_checkout', '0010_inventory',
-      '0011_discounts', '0012_images', '0013_sale_prices', '0014_order_vat']) {
+      '0011_discounts', '0012_images', '0013_sale_prices', '0014_order_vat', '0016_upload_history']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
@@ -567,12 +568,29 @@ describe('trade ordering', () => {
     expect(stock()).toBe(19);
     expect(await getCatalogueStatus(db)).toMatchObject({ revision: 2, undoAvailable: false });
     expect(sqlite.prepare('SELECT count(*) AS rows FROM catalogue_undo').get()?.rows).toBe(0);
-    await expect(undoCatalogue(db, 2)).rejects.toThrow('can no longer be undone');
+    await expect(undoCatalogue(db, 2, 'staff')).rejects.toThrow('can no longer be undone');
     await expect(applyCatalogue(db, next.previewId, staff)).rejects.toThrow('no longer available');
     const beforeCancellation = await prepareCataloguePreview(db, staff, [{ ...currentPart, stock: 29 }]);
     await updateOrder(db, harbour, placed, 'Submitted', 'Cancelled');
     expect(stock()).toBe(20);
     await expect(applyCatalogue(db, beforeCancellation.previewId, staff)).rejects.toThrow('no longer available');
+  });
+
+  it('corrects the catalogue without undoing a reservation or rewriting the order receipt', async () => {
+    const before = sqlite.prepare('SELECT * FROM parts WHERE part_number = ?').get(pads);
+    const upload = await prepareCataloguePreview(db, staff, [
+      { partNumber: pads, description: 'Imported pads', listPriceCents: 5600, stock: 12 },
+    ]);
+    await applyCatalogue(db, upload.previewId, staff);
+    const placed = await place(harbour, pads, 2);
+    const receipt = await getOrder(db, harbour, placed);
+    const correction = await prepareCorrection(db, staff, 1, 2);
+    expect(correction.changes[0].part).toMatchObject({ stock: 10, listPriceCents: 5200 });
+    await applyCatalogue(db, correction.previewId, staff, true);
+    expect(sqlite.prepare('SELECT * FROM parts WHERE part_number = ?').get(pads)).toEqual({ ...before, stock: 10 });
+    expect(await getOrder(db, harbour, placed)).toEqual(receipt);
+    await updateOrder(db, harbour, placed, 'Submitted', 'Cancelled');
+    expect(stock()).toBe(12);
   });
 
   it('paginates visible orders and filters by pickup status', async () => {

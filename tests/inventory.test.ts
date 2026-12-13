@@ -34,7 +34,8 @@ describe('stock management', () => {
   beforeEach(async () => {
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec('PRAGMA foreign_keys = ON');
-    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0010_inventory', '0012_images']) {
+    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
+      '0010_inventory', '0011_discounts', '0012_images', '0016_upload_history']) {
       sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
     }
     db = new SqliteDatabase(sqlite);
@@ -126,7 +127,7 @@ describe('stock management', () => {
     expect(after.counts).toEqual({ all: 0, inStock: 0, low: 0, empty: 0 });
     expect(after.categories.has('Brakes')).toBe(false);
     expect(after.types.get('Other parts')).toBe(1);
-    await undoCatalogue(db, 1);
+    await undoCatalogue(db, 1, 'staff');
     const restored = await listInventory(db, filters('category=Brakes'));
     expect(restored.total).toBe(1);
     expect(restored.types.get('Brake pads')).toBe(1);
@@ -201,7 +202,7 @@ describe('stock management', () => {
       { partNumber: code, description: 'Brake pads', listPriceCents: 5200, stock: 15 },
     ]);
     await applyCatalogue(db, preview.previewId, staffId);
-    await undoCatalogue(db, 1);
+    await undoCatalogue(db, 1, 'staff');
     await expect(updateStock(db, staffId, initialChange)).rejects.toMatchObject({ status: 409 });
     await updateStock(db, staffId, {
       ...initialChange, partNumber: filter.partNumber, expectedStock: filter.stock, expectedVersion: filter.version,
@@ -243,7 +244,7 @@ describe('stock management', () => {
     ]);
     await updateStock(db, staffId, { ...initialChange, expectedStock: 23, expectedVersion: await version() });
     await expect(applyCatalogue(db, stale.previewId, staffId)).rejects.toThrow(/no longer available/);
-    await expect(undoCatalogue(db, 2)).rejects.toThrow(/can no longer be undone/);
+    await expect(undoCatalogue(db, 2, 'staff')).rejects.toThrow(/can no longer be undone/);
     expect(sqlite.prepare('SELECT count(*) AS total FROM catalogue_undo').get()?.total).toBe(0);
     expect((await inventoryHistory(db, code, 1)).events.map(event => event.source)).toEqual(['manual', 'catalogue']);
   });
@@ -282,7 +283,7 @@ describe('stock management', () => {
     }));
     const preview = await prepareCataloguePreview(db, staffId, rows);
     expect(await applyCatalogue(db, preview.previewId, staffId)).toEqual({ partCount: 500 });
-    expect(await undoCatalogue(db, 1)).toEqual({ partCount: 500 });
+    expect(await undoCatalogue(db, 1, 'staff')).toEqual({ partCount: 500 });
     expect((await inventoryHistory(db, '', 1)).total).toBe(1000);
     const last = await inventoryHistory(db, '', 999);
     expect(last).toMatchObject({ page: 67, pageCount: 67, total: 1000 });

@@ -26,8 +26,10 @@ describe('catalogue comparisons', () => {
 
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
-    sqlite.exec(readFileSync('migrations/0001_schema.sql', 'utf8'));
-    sqlite.exec(readFileSync('migrations/0002_demo_data.sql', 'utf8'));
+    for (const migration of ['0001_schema', '0002_demo_data', '0004_accounts', '0005_commerce',
+      '0010_inventory', '0011_discounts', '0012_images', '0016_upload_history']) {
+      sqlite.exec(readFileSync(`migrations/${migration}.sql`, 'utf8'));
+    }
     db = new SqliteDatabase(sqlite);
     return () => sqlite.close();
   });
@@ -42,7 +44,7 @@ describe('catalogue comparisons', () => {
     ]);
     expect(await getCatalogueStatus(db)).toEqual({ partCount: 5, revision: 0, undoAvailable: false });
     expect(await applyCatalogue(db, previewId, 'staff')).toEqual({ partCount: 2 });
-    expect(await undoCatalogue(db, 1)).toEqual({ partCount: 2 });
+    expect(await undoCatalogue(db, 1, 'staff')).toEqual({ partCount: 2 });
     expect((await prepareCataloguePreview(db, 'staff', [pads, filter])).previewId).toBe('');
   });
 
@@ -50,7 +52,7 @@ describe('catalogue comparisons', () => {
     const parts = [{ ...filter, stock: 0 }, { ...pads, description: 'Brake pads' }];
     const first = await prepareCataloguePreview(db, 'staff', parts);
     expect(first.changes.map(change => change.kind)).toEqual(['updated', 'updated']);
-    await applyCatalogue(db, first.previewId, 'staff');
+    await applyCatalogue(db, first.previewId, 'staff', true);
     const writes = sqlite.prepare('SELECT total_changes() AS count');
     const before = writes.get();
     expect(await prepareCataloguePreview(db, 'staff', [])).toEqual({ previewId: '', changes: [] });
@@ -59,7 +61,7 @@ describe('catalogue comparisons', () => {
     expect(same.changes.map(change => change.kind)).toEqual(['unchanged', 'unchanged']);
     expect(writes.get()).toEqual(before);
     await expect(applyCatalogue(db, same.previewId, 'staff')).rejects.toThrow('no longer available');
-    expect(await undoCatalogue(db, 1)).toEqual({ partCount: 2 });
+    expect(await undoCatalogue(db, 1, 'staff')).toEqual({ partCount: 2 });
   });
 
   it('rejects a comparison if a different import commits before the preview can be saved', async () => {
