@@ -1,14 +1,16 @@
 # Reply to Mary
 
-**Subject · A few checks before the garage pilot**
+**Subject · Garage prices and Friday uploads**
 
 Hi Mary,
 
-Each garage sees its own prices and orders. The server uses the signed-in account to calculate the discount. Only staff can see the customer list. Someone who knows your discount levels could still estimate another garage’s price, so I’d keep the schedule private.
+A garage can only look up its own prices when signed in. The system checks the account each time someone searches. Two garages could still compare quotes themselves. The demo logins are public, so please keep real customer details and prices out of it.
 
-On Friday, check the preview and download the error report for any skipped rows. If the wrong file goes live, open **Upload history**, check the changes and use **Undo last upload** followed by **Confirm undo**. If an order or stock change has closed that option, choose **Preview corrections**. This keeps later stock movements intact. Check excluded parts against **Stock history** and keep copies of the original files.
+On Friday, **Preview upload** shows what would change. If it’s the wrong file, choose **Cancel upload** and nothing goes live. If someone has already published it, open **Upload history** and check the filename and time. If **Undo last upload** is available, check the changes and select **Confirm undo**.
 
-Codex helped build the demo. I’d want to see the checks myself too. The tests cover account separation, price calculations, duplicate orders and restoring a spreadsheet. Before inviting garages, I’d replace the shared demo logins, check permissions and run through a Friday upload and recovery with you.
+If stock has moved since then, don’t reload the old spreadsheet. Use **Preview corrections** if offered. It keeps later stock movements intact. Check any remaining items against **Stock history** and the shelf count.
+
+You’re right to ask about AI. I used Codex and caught a mistake in how it reported spreadsheet errors. The tests also check that garages can’t open staff pages or see each other’s prices. Before a pilot, I’d replace the shared logins, have someone independently review access and practise restoring a backup with you.
 
 Best,
 

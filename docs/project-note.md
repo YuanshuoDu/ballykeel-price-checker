@@ -1,15 +1,13 @@
 # Project note
 
-I used Codex to implement and test the portal. Garages search their own ex-VAT prices. Staff preview CSV changes and manage discounts. The last valid duplicate wins, and missing parts stay listed.
+I used Codex to build and test a TypeScript price checker. Staff upload parts and set price levels. Garages see their own prices ex VAT and whether parts are in stock. I kept parts missing from an upload and used the last valid row for each duplicate part number.
 
-Staff can map spreadsheet columns and review warnings. Upload history supports full undo or corrections that preserve later stock movements. The cart applies VAT after discounts.
+**What went wrong.** Codex relied on the CSV parser’s line count. In a Windows test file, a quoted description spanned lines 3 and 4. Comparing the error report with the file showed that it flagged line 6 instead of 5. Normalising line endings fixed it. A regression test checks both errors on lines 5 and 6.
 
-Codex initially used the CSV library’s line counter in validation messages. Testing a Windows file with a quoted multiline description exposed an off-by-one error. The parser now normalises line endings, with a regression test for the reported line.
+**Next step.** Before a pilot, I’d give each staff member a separate login and test recovery from a backup.
 
-Before a pilot I would replace shared demo access, verify garage identities and agree a retention policy for the upload history.
+**Prompts translated and shortened**
 
-Three prompts, abridged
-
-- “Choose the technology and architecture first, then build and test a working project.”
-- “Preview the CSV before publishing. An invalid row must never override a valid one.”
-- “Upgrade login and add a shopping cart. Update the staff side and verify the whole flow.”
+- “Choose the stack and design the architecture before building the app. Test it before deployment.”
+- “Try the app as different users, look for bugs and fix them.”
+- “How can staff check and recover from a wrong CSV upload?” (Follow-up work.)
