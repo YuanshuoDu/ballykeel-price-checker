@@ -8,6 +8,30 @@ A garage can look up a part, see its own trade price excluding VAT and check sto
 
 The [original price checker](https://github.com/YuanshuoDu/ballykeel-price-checker/tree/f8c8b64399b5dcd2b3ca3c2089aaadc51f2d8117) covers CSV uploads, separate garage accounts, price lookup, staff changes to price levels and automated tests. The live demo and the current branch also include later work on spreadsheet recovery, inventory and ordering. The walkthrough below focuses on the price checker.
 
+## Features
+
+### Price checker and catalogue
+
+- **Account-specific prices.** Staff assign each garage a Bronze, Silver or Gold level. Searches calculate that account's price from the list price, with 10%, 15% or 20% off. Prices are displayed excluding VAT and rounded to the nearest cent.
+- **Search and browse.** Find parts by number or description, use suggestions and combine category, part type, vehicle make, stock status and price filters. Sort the results and switch between list and grid views. Vehicle categories and makes are inferred from descriptions, so they are not verified fitment data.
+- **Availability.** The catalogue displays the available unit count and marks out-of-stock items. Staff can create and delete parts, set a counted quantity, record an adjustment with a reason and inspect stock movements.
+- **Product images.** Staff can upload, replace or remove JPEG, PNG and WebP photos. Parts without photos use illustrative category artwork.
+
+### Staff uploads and recovery
+
+- **Convert and review files.** Upload CSV, TSV or a single-sheet XLSX file. The portal detects common text encodings and separators, matches familiar column names and lets staff map unfamiliar headings. Each upload is limited to 128 KB, 500 data rows and 32 columns.
+- **Check before publishing.** The preview compares existing and proposed descriptions, prices and stock. It highlights duplicate part numbers, zero prices, price changes of at least 50% and stock dropping to zero. Invalid rows are skipped with line numbers and can be downloaded as an error report. The last valid duplicate wins, and parts absent from the file remain listed.
+- **Recover a mistake.** Staff can cancel a preview or undo the latest eligible upload. Upload history records the last 10 publications. If stock has moved since an upload, staff can preview eligible corrections that retain subsequent stock movements and existing order records. Some later changes close full undo or exclude parts from automatic correction.
+
+### Accounts, ordering and administration
+
+- **Garage accounts.** Customers can request an account for staff approval, manage their password, generate a recovery code and maintain an address book. Staff can approve, reject, suspend or restore accounts. Staff and garage routes check the signed-in role, and garages can only access their own orders and addresses.
+- **Cart and checkout.** Garages choose quantities, update their cart, review tier and part discounts, apply an eligible coupon and see VAT and the total before placing an order. Stock is checked at checkout. Collection and delivery are supported, and delivery addresses are saved with the order.
+- **Orders and offers.** Staff can manage order status, print an A4 order summary, configure scheduled part discounts and manage coupons. Eligible cancellations restore stock and coupon eligibility. Checkout is a demonstration and does not take payment or send goods.
+- **Usability.** The interface adapts to narrow screens, offers keyboard-accessible controls and respects reduced-motion settings. Core forms also work without JavaScript.
+
+The live site is a shared fictional demonstration. Public test credentials allow visitors to switch accounts, so use sample data only. Business verification, payment processing, physical fulfilment and production authentication are outside this demo. See the [portal guide](docs/portal-guide.md) for workflows, storage limits and implementation details.
+
 ### Demo accounts
 
 All four accounts use `BallykeelDemo2026!`. These are public, shared logins. Use fictional data only. The prices below are for **BRK-1042** on a fresh catalogue, with a list price of €52.00 and 22 units available.
