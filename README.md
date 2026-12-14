@@ -8,19 +8,33 @@ A garage can look up a part, see its own trade price excluding VAT and check sto
 
 The [original price checker](https://github.com/YuanshuoDu/ballykeel-price-checker/tree/f8c8b64399b5dcd2b3ca3c2089aaadc51f2d8117) covers CSV uploads, separate garage accounts, price lookup, staff changes to price levels and automated tests. The live demo and the current branch also include later work on spreadsheet recovery, inventory and ordering. The walkthrough below focuses on the price checker.
 
-## Features
+## Core requirements
+
+| WDI requirement | What the price checker does |
+| --- | --- |
+| Staff CSV upload | Staff select a parts file, review valid and rejected rows, then explicitly publish the changes. A missing price is reported with its line number. The last valid duplicate part number wins, and parts absent from the file remain listed. |
+| Separate trade logins | Each garage signs in to its own account. The server checks its session and role on each request. Garage users cannot open staff pages or view another garage's orders or address book. |
+| Part and stock lookup | Search by part number or description to see the signed-in garage's ex-VAT price and whether the part is in stock. The current portal also shows the available quantity. |
+| Three price levels | Bronze receives 10% off list, Silver 15% and Gold 20%. Staff can change a garage's level. Its next search uses the new price, even if the garage is already signed in. Prices are calculated in integer cents and rounded to the nearest cent. |
+| Automated tests | Vitest checks parsing and price calculations. Playwright exercises the garage and staff flows, including account isolation, permissions, upload review, publication, undo and price-level changes. |
+
+For example, the supplied `BRK-1042` list price is €52.00. The same part appears as €46.80 to Bronze, €44.20 to Silver and €41.60 to Gold, before VAT. [See the demo accounts](#demo-accounts) and [run the checks](#checks).
+
+## Current portal features
+
+The following features describe the current portal. Some, including ordering, XLSX import and upload history, were added after the original practical task.
 
 ### Price checker and catalogue
 
 - **Account-specific prices.** Staff assign each garage a Bronze, Silver or Gold level. Searches calculate that account's price from the list price, with 10%, 15% or 20% off. Prices are displayed excluding VAT and rounded to the nearest cent.
-- **Search and browse.** Find parts by number or description, use suggestions and combine category, part type, vehicle make, stock status and price filters. Sort the results and switch between list and grid views. Vehicle categories and makes are inferred from descriptions, so they are not verified fitment data.
+- **Search and browse.** Find parts by number or description, use autocomplete and spelling suggestions, and combine category, part type, vehicle make, stock status, sale status and price filters. Sort and page through results, and switch between list and grid views while retaining the active search and filters. Vehicle categories and makes are inferred from descriptions, so they are not verified fitment data.
 - **Availability.** The catalogue displays the available unit count and marks out-of-stock items. Staff can create and delete parts, set a counted quantity, record an adjustment with a reason and inspect stock movements.
 - **Product images.** Staff can upload, replace or remove JPEG, PNG and WebP photos. Parts without photos use illustrative category artwork.
 
 ### Staff uploads and recovery
 
 - **Convert and review files.** Upload CSV, TSV or a single-sheet XLSX file. The portal detects common text encodings and separators, matches familiar column names and lets staff map unfamiliar headings. Each upload is limited to 128 KB, 500 data rows and 32 columns.
-- **Check before publishing.** The preview compares existing and proposed descriptions, prices and stock. It highlights duplicate part numbers, zero prices, price changes of at least 50% and stock dropping to zero. Invalid rows are skipped with line numbers and can be downloaded as an error report. The last valid duplicate wins, and parts absent from the file remain listed.
+- **Check before publishing.** The preview compares existing and proposed descriptions, prices and stock. It highlights duplicate part numbers, zero prices, price changes of at least 50% and stock dropping to zero. Invalid rows are skipped with line numbers and can be downloaded as an error report. A preview is tied to its creator, expires after 15 minutes and can be applied once. A change to the catalogue or stock requires a fresh preview.
 - **Recover a mistake.** Staff can cancel a preview or undo the latest eligible upload. Upload history records the last 10 publications. If stock has moved since an upload, staff can preview eligible corrections that retain subsequent stock movements and existing order records. Some later changes close full undo or exclude parts from automatic correction.
 
 ### Accounts, ordering and administration
@@ -28,7 +42,13 @@ The [original price checker](https://github.com/YuanshuoDu/ballykeel-price-check
 - **Garage accounts.** Customers can request an account for staff approval, manage their password, generate a recovery code and maintain an address book. Staff can approve, reject, suspend or restore accounts. Staff and garage routes check the signed-in role, and garages can only access their own orders and addresses.
 - **Cart and checkout.** Garages choose quantities, update their cart, review tier and part discounts, apply an eligible coupon and see VAT and the total before placing an order. Stock is checked at checkout. Collection and delivery are supported, and delivery addresses are saved with the order.
 - **Orders and offers.** Staff can manage order status, print an A4 order summary, configure scheduled part discounts and manage coupons. Eligible cancellations restore stock and coupon eligibility. Checkout is a demonstration and does not take payment or send goods.
-- **Usability.** The interface adapts to narrow screens, offers keyboard-accessible controls and respects reduced-motion settings. Core forms also work without JavaScript.
+
+### Responsive and mobile design
+
+- **Screen layouts.** Catalogue, inventory, cart and order pages adapt to desktop and narrow screens. With JavaScript enabled on mobile, search filters collapse behind **Filters and sorting**. The list and grid views retain the active search, filters and page when switching.
+- **Touch and feedback.** Quantity controls and add-to-cart actions work on small screens. With JavaScript enabled, a confirmed add updates the cart count and available quantity in place. Uploads can be selected with a file picker or dropped into the upload area.
+- **Keyboard and motion.** Search suggestions support keyboard navigation. Collapsed mobile filters are kept out of the tab order. Focus indicators and status messages remain available, and animations respect the device's reduced-motion preference.
+- **Progressive enhancement.** Search, filters, upload and basic cart actions use ordinary forms when JavaScript is unavailable. Playwright covers narrow viewports, mobile cart and inventory flows, reduced motion and selected JavaScript-disabled paths.
 
 The live site is a shared fictional demonstration. Public test credentials allow visitors to switch accounts, so use sample data only. Business verification, payment processing, physical fulfilment and production authentication are outside this demo. See the [portal guide](docs/portal-guide.md) for workflows, storage limits and implementation details.
 
@@ -84,6 +104,7 @@ Playwright starts its own local Worker and database. On Linux, add `--with-deps`
 | Account isolation and staff permissions | [Request handling](src/index.ts) | [Browser checks](tests/e2e/price-checker.e2e.ts) |
 | Trade price calculation in integer cents | [Pricing](src/pricing.ts) | [Price levels and rounding](tests/pricing.test.ts) |
 | Recovering an upload after stock has moved | [Upload history](src/upload-history.ts) | [Recovery](tests/upload-history.test.ts) and [orders](tests/commerce.test.ts) |
+| Mobile layout, keyboard access and reduced motion | [Catalogue styles](public/catalogue.css) and [search controls](public/search.js) | [Catalogue](tests/e2e/catalogue.e2e.ts), [staff inventory](tests/e2e/inventory.e2e.ts) and [interaction](tests/e2e/motion.e2e.ts) |
 
 ## Further reading
 
