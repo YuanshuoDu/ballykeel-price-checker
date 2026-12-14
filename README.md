@@ -2,17 +2,17 @@
 
 A garage can look up a part, see its own trade price excluding VAT and check stock without phoning Ballykeel Motor Factors. Staff maintain the catalogue and set each garage's price level.
 
-[Live demo](https://ballykeel-price-checker.vercel.app/) · [Test logins](#demo-accounts) · [Reply to Mary](docs/reply-to-mary.md) · [Project note and AI prompts](docs/project-note.md)
+[Live demo](https://ballykeel-price-checker.vercel.app/) · [Test logins](#demo-accounts) · [Run locally](#run-locally) · [Portal guide](docs/portal-guide.md)
 
-## WDI practical task
+## Overview
 
-The [original price checker](https://github.com/YuanshuoDu/ballykeel-price-checker/tree/f8c8b64399b5dcd2b3ca3c2089aaadc51f2d8117) covers CSV uploads, separate garage accounts, price lookup, staff changes to price levels and automated tests. The live demo and the current branch also include later work on spreadsheet recovery, inventory and ordering. The walkthrough below focuses on the price checker.
+The portal gives garages a way to find parts, see their trade prices and check availability. Staff can update the catalogue, review stock and manage customer price levels. Garages can also build a cart and submit collection or delivery orders.
 
-## Core requirements
+## At a glance
 
-| WDI requirement | What the price checker does |
+| Feature | How it works |
 | --- | --- |
-| Staff CSV upload | Staff select a parts file, review valid and rejected rows, then explicitly publish the changes. A missing price is reported with its line number. The last valid duplicate part number wins, and parts absent from the file remain listed. |
+| Catalogue uploads | Staff select a parts file, review valid and rejected rows, then explicitly publish the changes. A missing price is reported with its line number. The last valid duplicate part number wins, and parts absent from the file remain listed. |
 | Separate trade logins | Each garage signs in to its own account. The server checks its session and role on each request. Garage users cannot open staff pages or view another garage's orders or address book. |
 | Part and stock lookup | Search by part number or description to see the signed-in garage's ex-VAT price and whether the part is in stock. The current portal also shows the available quantity. |
 | Three price levels | Bronze receives 10% off list, Silver 15% and Gold 20%. Staff can change a garage's level. Its next search uses the new price, even if the garage is already signed in. Prices are calculated in integer cents and rounded to the nearest cent. |
@@ -20,9 +20,7 @@ The [original price checker](https://github.com/YuanshuoDu/ballykeel-price-check
 
 For example, the supplied `BRK-1042` list price is €52.00. The same part appears as €46.80 to Bronze, €44.20 to Silver and €41.60 to Gold, before VAT. [See the demo accounts](#demo-accounts) and [run the checks](#checks).
 
-## Current portal features
-
-The following features describe the current portal. Some, including ordering, XLSX import and upload history, were added after the original practical task.
+## Features
 
 ### Price checker and catalogue
 
